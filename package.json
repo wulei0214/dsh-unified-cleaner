@@ -18,6 +18,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
+    "assets",
     "CHANGELOG.md",
     "icon.svg"
   ],
