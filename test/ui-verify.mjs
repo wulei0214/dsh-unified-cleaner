@@ -11,7 +11,8 @@ if (!fs.existsSync(AUTH_FILE)) {
 const authUrl = fs.readFileSync(AUTH_FILE, 'utf8').trim()
 
 const targets = await (await fetch(`${CDP}/json/list`)).json()
-const page = targets.find((t) => t.type === 'page')
+// 开新标签页：复用旧页面会把上一次加载的控制台历史一起带进来，导致误报
+const page = await (await fetch(`${CDP}/json/new?about:blank`, { method: 'PUT' })).json()
 const ws = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise((r) => (ws.onopen = r))
 
@@ -97,7 +98,12 @@ if (sidebarInfo.byLabel >= 1) {
     })
     el.click(); return true
   })()`)
-  await sleep(3000)
+  // 轮询等数据到位（取数是异步的，固定 sleep 会误报）
+  for (let i = 0; i < 40; i++) {
+    const has = await ev(`Boolean(document.querySelector('table tbody tr'))`)
+    if (has) break
+    await sleep(500)
+  }
 }
 
 const panel = await ev(`(() => {

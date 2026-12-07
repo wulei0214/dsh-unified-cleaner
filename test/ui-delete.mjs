@@ -13,7 +13,8 @@ const authUrl = fs.readFileSync(AUTH_FILE, 'utf8').trim()
 const HOME = process.env.DSH_HOME || 'C:\\Users\\wu\'lei\\.dsh'
 
 const targets = await (await fetch(`${CDP}/json/list`)).json()
-const page = targets.find((t) => t.type === 'page')
+// 开新标签页，避免继承旧页面的控制台历史
+const page = await (await fetch(`${CDP}/json/new?about:blank`, { method: 'PUT' })).json()
 const ws = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise((r) => (ws.onopen = r))
 
