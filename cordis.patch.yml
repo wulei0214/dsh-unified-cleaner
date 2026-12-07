@@ -1,0 +1,57 @@
+# dsh-unified-cleaner bundle patch
+#
+# 插入一行 Host 插件。config 为全量替换，升级插件时用户层可覆盖此处任何字段。
+# 所有取值都在插件内做夹取校验，超出范围不会导致启动失败。
+- insert:
+    - id: unified-cleaner
+      name: 'dsh-unified-cleaner'
+      config:
+        # —— 通用安全 ——
+        deletion: recycle            # recycle（回收站）| permanent（永久删除）
+        dryRunByDefault: true        # 所有破坏性入口先出清单
+        tombstoneRetentionDays: 30
+
+        # —— M1 会话深度清理 ——
+        session:
+          enabled: true
+          requireExplicitConfirm: true
+          cascadeSubagents: true
+          maxCascadeDepth: 8
+          purgeProjectionCache: true
+          purgeWorkspaceAccounting: true
+          sweepTempOutputs: true
+          tempSweepMaxFiles: 2000
+          tempSweepMaxBytes: 268435456
+
+        # —— M2 磁盘缓存清理 ——
+        cache:
+          enabled: true
+          requestImagesExpireDays: 7
+          orphanProjCacheExpireDays: 7
+          tempDirsExpireDays: 3
+          tempDirPrefixes:
+            - dsh-spill-
+            - dsh-subprocess-
+            - dsh-workspace-changes-
+            - dsh-acl-skill-
+          protectedTempPrefixes:
+            - dsh-acl-locks
+            - dsh-acl-recovery
+
+        # —— M3 工作区卫生 ——
+        hygiene:
+          enabled: true
+          mode: report               # report（只盘点）| trash（清草稿夹）
+          draftDirs:
+            - draft
+            - temp
+            - tmp
+            - .draft
+          patterns:
+            - '*.tmp'
+            - '*.bak'
+            - '~$*'
+            - '_check-*.js'
+          protectedGlobs:
+            - 'node_modules/**'
+            - '.git/**'

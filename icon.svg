@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Unified cleaner">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3aa8a0"/>
+      <stop offset="1" stop-color="#1f6f6a"/>
+    </linearGradient>
+    <linearGradient id="lid" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5ecdc4"/>
+      <stop offset="1" stop-color="#2e8f88"/>
+    </linearGradient>
+  </defs>
+
+  <!-- soft plate so the mark reads on both light and dark surfaces -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0f2f2d" opacity="0.10"/>
+
+  <!-- bin body -->
+  <path d="M38 46h52l-5 58a10 10 0 0 1-10 9H53a10 10 0 0 1-10-9z" fill="url(#body)"/>
+
+  <!-- lid -->
+  <rect x="30" y="34" width="68" height="12" rx="6" fill="url(#lid)"/>
+  <rect x="54" y="24" width="20" height="9" rx="4.5" fill="url(#lid)"/>
+
+  <!-- slats -->
+  <g stroke="#eafbf8" stroke-linecap="round" stroke-width="5" opacity="0.85">
+    <line x1="53" y1="60" x2="55" y2="96"/>
+    <line x1="64" y1="60" x2="64" y2="96"/>
+    <line x1="75" y1="60" x2="73" y2="96"/>
+  </g>
+
+  <!-- sparkle: the "clean" moment -->
+  <g fill="#ffd479">
+    <path d="M100 20l3.2 8.8L112 32l-8.8 3.2L100 44l-3.2-8.8L88 32l8.8-3.2z"/>
+    <path d="M26 78l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2z" opacity="0.9"/>
+  </g>
+</svg>

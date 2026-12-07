@@ -1,0 +1,479 @@
+/**
+ * dsh-unified-cleaner — 客户端面板。
+ *
+ * 挂在 settings.section 上：设置里多一个「一体化清理」页面。
+ * 数据全部经 Host fetch 路由拿取；本文件只做渲染与交互，不直接删任何东西。
+ * 样式全部使用宿主主题 token（--dsw-alias-*），跟随深浅色。
+ */
+
+window.__ModuleLoader__.load({
+  id: '@local/dsh-unified-cleaner',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect, useCallback } = React
+
+    const API = {
+      status: () => fetch('/api/unified-cleaner/status').then((r) => r.json()),
+      sessions: (onlyArchived) =>
+        fetch(`/api/unified-cleaner/sessions?onlyArchived=${onlyArchived ? 1 : 0}&limit=300`).then((r) => r.json()),
+      purge: (payload) =>
+        fetch('/api/unified-cleaner/session/purge', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).then((r) => r.json()),
+      cache: (payload) =>
+        fetch('/api/unified-cleaner/cache', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).then((r) => r.json()),
+      hygiene: (payload) =>
+        fetch('/api/unified-cleaner/hygiene', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).then((r) => r.json()),
+      recycleBin: (payload) =>
+        fetch('/api/unified-cleaner/recycle-bin', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).then((r) => r.json()),
+    }
+
+    const S = {
+      wrap: { padding: '4px 0', color: 'var(--dsw-alias-text-primary, #222)' },
+      title: { fontSize: 16, fontWeight: 600, margin: '0 0 4px' },
+      desc: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #666)', margin: '0 0 16px' },
+      section: {
+        border: '1px solid var(--dsw-alias-border-subtle, #e5e5e5)',
+        borderRadius: 10,
+        padding: 14,
+        margin: '0 0 14px',
+      },
+      sectionTitle: { fontSize: 14, fontWeight: 600, margin: '0 0 8px' },
+      row: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' },
+      btn: {
+        fontSize: 13,
+        padding: '5px 12px',
+        borderRadius: 7,
+        border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)',
+        background: 'var(--dsw-alias-bg-elevated, #fff)',
+        color: 'var(--dsw-alias-text-primary, #222)',
+        cursor: 'pointer',
+      },
+      btnDanger: {
+        fontSize: 13,
+        padding: '5px 12px',
+        borderRadius: 7,
+        border: '1px solid var(--dsw-alias-border-danger, #d9534f)',
+        background: 'var(--dsw-alias-bg-danger, #fbeeee)',
+        color: 'var(--dsw-alias-text-danger, #b3261e)',
+        cursor: 'pointer',
+      },
+      btnDisabled: { opacity: 0.5, cursor: 'not-allowed' },
+      mono: { fontFamily: 'ui-monospace, monospace', fontSize: 12 },
+      pre: {
+        fontFamily: 'ui-monospace, monospace',
+        fontSize: 12,
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-all',
+        background: 'var(--dsw-alias-bg-subtle, #f6f6f6)',
+        borderRadius: 8,
+        padding: 10,
+        maxHeight: 260,
+        overflow: 'auto',
+      },
+      note: { fontSize: 12, color: 'var(--dsw-alias-text-secondary, #777)' },
+      table: { width: '100%', borderCollapse: 'collapse', fontSize: 13 },
+      th: { textAlign: 'left', padding: '6px 8px', borderBottom: '1px solid var(--dsw-alias-border-subtle, #e5e5e5)', fontWeight: 600 },
+      td: { padding: '5px 8px', borderBottom: '1px solid var(--dsw-alias-border-subtle, #f0f0f0)' },
+    }
+
+    function bytes(n) {
+      if (!Number.isFinite(n) || n <= 0) return '0 B'
+      const u = ['B', 'KB', 'MB', 'GB', 'TB']
+      let i = 0
+      let v = n
+      while (v >= 1024 && i < u.length - 1) { v /= 1024; i += 1 }
+      return `${v.toFixed(i === 0 ? 0 : 1)} ${u[i]}`
+    }
+
+    function Btn({ children, onClick, danger, disabled }) {
+      return h('button', {
+        style: { ...(danger ? S.btnDanger : S.btn), ...(disabled ? S.btnDisabled : null) },
+        disabled,
+        onClick,
+      }, children)
+    }
+
+    // ---- 会话清理 ----
+    function SessionSection() {
+      const [onlyArchived, setOnlyArchived] = useState(true)
+      const [data, setData] = useState(null)
+      const [plan, setPlan] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [msg, setMsg] = useState('')
+      const [selected, setSelected] = useState(() => new Set())
+
+      const load = useCallback(async () => {
+        setBusy(true)
+        setMsg('')
+        try {
+          const d = await API.sessions(onlyArchived)
+          setData(d)
+          // 载入后清掉已不存在于当前视图的勾选
+          setSelected((prev) => {
+            const alive = new Set((d.rows || []).map((r) => r.sessionId))
+            const next = new Set([...prev].filter((id) => alive.has(id)))
+            return next
+          })
+        } catch (e) {
+          setMsg('加载失败: ' + e.message)
+        } finally {
+          setBusy(false)
+        }
+      }, [onlyArchived])
+
+      useEffect(() => { load() }, [load])
+
+      const rows = data?.rows ?? []
+      const deletableRows = rows.filter((r) => !r.active)
+      const toggleOne = (sessionId) => {
+        setSelected((prev) => {
+          const next = new Set(prev)
+          if (next.has(sessionId)) next.delete(sessionId)
+          else next.add(sessionId)
+          return next
+        })
+      }
+      const allSelected = deletableRows.length > 0 && deletableRows.every((r) => selected.has(r.sessionId))
+      const toggleAll = () => {
+        setSelected(allSelected ? new Set() : new Set(deletableRows.map((r) => r.sessionId)))
+      }
+
+      async function doPlan(sessionId) {
+        setBusy(true)
+        setMsg('')
+        try {
+          const r = await API.purge({ sessionId, dryRun: true })
+          setPlan(r)
+        } finally { setBusy(false) }
+      }
+      async function doDelete(sessionId) {
+        setBusy(true)
+        setMsg('')
+        let result = ''
+        try {
+          const r = await API.purge({ sessionId, dryRun: false, confirm: true })
+          result = r.ok === false
+            ? `拒绝: ${r.error}`
+            : `已删除 ${sessionId}，释放 ${r.humanBytes || bytes(r.freedBytes)}（${r.deleted?.length || 0} 个目录）`
+          setPlan(null)
+        } catch (e) {
+          result = '删除失败: ' + e.message
+        } finally { setBusy(false) }
+        // 先刷新，再写提示：load() 会清空 msg，提示必须放在它之后
+        await load()
+        setMsg(result)
+      }
+
+      // 批量：先 dry-run 出清单，再一次确认后执行
+      const batchIds = [...selected]
+      async function doBatchPlan() {
+        if (batchIds.length === 0) return
+        setBusy(true)
+        setMsg('')
+        try {
+          const r = await API.purge({ sessionIds: batchIds, dryRun: true })
+          setPlan({ ...r, batch: true })
+        } catch (e) {
+          setMsg('批量预览失败: ' + e.message)
+        } finally { setBusy(false) }
+      }
+      async function doBatchDelete() {
+        setBusy(true)
+        setMsg('')
+        let result = ''
+        let skippedDetail = []
+        try {
+          const r = await API.purge({ sessionIds: batchIds, dryRun: false, confirm: true })
+          const skipped = r.skipped?.length ?? 0
+          skippedDetail = r.skipped ?? []
+          result =
+            `批量删除完成：成功 ${r.deletedSessions ?? 0} 个，失败 ${r.failedSessions ?? 0} 个，跳过 ${skipped} 个，释放 ${r.humanBytes || bytes(r.freedBytes)}`
+          setPlan(null)
+          setSelected(new Set())
+        } catch (e) {
+          result = '批量删除失败: ' + e.message
+        } finally { setBusy(false) }
+        if (skippedDetail.length > 0) {
+          const byReason = {}
+          for (const s of skippedDetail) byReason[s.reason] = (byReason[s.reason] ?? 0) + 1
+          result += '（跳过原因：' + Object.entries(byReason).map(([k, v]) => `${k} ×${v}`).join('，') + '）'
+        }
+        // 先刷新，再写提示：load() 会清空 msg
+        await load()
+        setMsg(result)
+      }
+
+      return h('div', { style: S.section },
+        h('div', { style: S.sectionTitle }, '会话清理'),
+        h('div', { style: S.note }, '删除会话的日志、投影缓存与工作区记账。运行中的会话会被拒绝。'),
+        h('div', { style: S.row },
+          h('label', { style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 13 } },
+            h('input', {
+              type: 'checkbox',
+              checked: onlyArchived,
+              onChange: (e) => setOnlyArchived(e.target.checked),
+            }),
+            '只看已归档'),
+          h(Btn, { onClick: load, disabled: busy }, busy ? '加载中…' : '刷新'),
+          data ? h('span', { style: S.note }, `共 ${data.summary.count} 个 · ${data.summary.humanBytes}`) : null,
+          data && data.summary
+            ? h('span', { style: S.note },
+                `未归属 ${data.summary.ungrouped ?? 0} · 其中按目录推断 ${data.summary.inferred ?? 0}`)
+            : null,
+        ),
+        msg ? h('div', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } }, msg) : null,
+        selected.size > 0
+          ? h('div', {
+              style: {
+                ...S.row,
+                marginTop: 8, padding: '8px 10px', borderRadius: 8,
+                background: 'var(--dsw-alias-bg-subtle, #f6f6f6)',
+                border: '1px solid var(--dsw-alias-border-subtle, #e5e5e5)',
+              },
+            },
+              h('span', { style: S.note }, `已选 ${selected.size} 个`),
+              h(Btn, { onClick: doBatchPlan, disabled: busy }, '批量删除…'),
+              h(Btn, { onClick: () => setSelected(new Set()), disabled: busy }, '清空选择'),
+            )
+          : null,
+        plan && plan.ok !== false
+          ? h('div', { style: { marginTop: 8 } },
+              plan.batch
+                ? h('div', { style: S.note },
+                    `批量预览：将删除 ${plan.results?.length ?? 0} 个会话，` +
+                    `跳过 ${plan.skipped?.length ?? 0} 个（运行中/非法/重复）`)
+                : h('div', { style: S.note },
+                    `将删除 ${plan.cascade?.length || 0} 个会话目录，释放 ${plan.humanBytes || bytes(plan.freedBytes)}`),
+              h('div', { style: S.row },
+                h(Btn, {
+                  danger: true,
+                  onClick: () => (plan.batch ? doBatchDelete() : doDelete(plan.sessionId)),
+                  disabled: busy,
+                }, plan.batch ? `确认删除 ${plan.results?.length ?? 0} 个` : '确认删除'),
+                h(Btn, { onClick: () => setPlan(null), disabled: busy }, '取消'),
+              ),
+            )
+          : null,
+        data
+          ? h('div', { style: { maxHeight: 320, overflow: 'auto', marginTop: 8 } },
+              h('table', { style: S.table },
+                h('thead', null, h('tr', null,
+                  h('th', { style: S.th },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: allSelected,
+                      disabled: busy || deletableRows.length === 0,
+                      onChange: toggleAll,
+                      'aria-label': '全选可删除会话',
+                    })),
+                  h('th', { style: S.th }, '工作区'),
+                  h('th', { style: S.th }, '会话'),
+                  h('th', { style: S.th }, '大小'),
+                  h('th', { style: S.th }, '状态'),
+                  h('th', { style: S.th }, ''),
+                )),
+                h('tbody', null, data.rows.map((r) =>
+                  h('tr', { key: r.sessionId },
+                    h('td', { style: S.td },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: selected.has(r.sessionId),
+                        disabled: busy || r.active,
+                        onChange: () => toggleOne(r.sessionId),
+                        'aria-label': `选择 ${r.sessionId}`,
+                      })),
+                    h('td', { style: { ...S.td, maxWidth: 180 } },
+                      h('div', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
+                        r.workspaceTitle || (r.projectKey ? '（未登记工作区）' : '未分组'),
+                        r.inferred
+                          ? h('span', {
+                              style: {
+                                marginLeft: 6, fontSize: 10, padding: '1px 5px', borderRadius: 4,
+                                border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)',
+                                color: 'var(--dsw-alias-text-secondary, #777)',
+                              },
+                            }, '推断')
+                          : null),
+                      r.workspacePath
+                        ? h('div', { style: { ...S.note, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.workspacePath)
+                        : r.projectKey
+                          ? h('div', { style: { ...S.note, ...S.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.projectKey)
+                          : null),
+                    h('td', { style: { ...S.td, ...S.mono } },
+                      r.sessionId,
+                      r.parent ? h('div', { style: S.note }, '子代理 · ' + r.parent) : null),
+                    h('td', { style: S.td }, bytes(r.bytes)),
+                    h('td', { style: S.td }, r.active ? '运行中' : r.archived ? '已归档' : (r.onDisk ? '正常' : '仅缓存')),
+                    h('td', { style: S.td },
+                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || r.active }, r.active ? '运行中' : '删除…')),
+                  ),
+                )),
+              ),
+            )
+          : null,
+      )
+    }
+
+    // ---- 缓存清理 ----
+    function CacheSection() {
+      const [report, setReport] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [msg, setMsg] = useState('')
+      async function scan() {
+        setBusy(true); setMsg('')
+        try { setReport(await API.cache({ dryRun: true })) } finally { setBusy(false) }
+      }
+      async function clean() {
+        setBusy(true); setMsg('')
+        try {
+          const r = await API.cache({ dryRun: false })
+          setMsg(`已清理 ${r.deleted?.length || 0} 项，释放约 ${r.summary?.humanBytes || '0 B'}`)
+          setReport(r)
+        } catch (e) { setMsg('清理失败: ' + e.message) } finally { setBusy(false) }
+      }
+      return h('div', { style: S.section },
+        h('div', { style: S.sectionTitle }, '磁盘缓存清理'),
+        h('div', { style: S.note }, '请求图片缓存、孤儿投影缓存行、过期 DSH 临时目录。'),
+        h('div', { style: S.row },
+          h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描'),
+          report && report.summary?.items > 0
+            ? h(Btn, { danger: true, onClick: clean, disabled: busy }, `清理 ${report.summary.items} 项 · ${report.summary.humanBytes}`)
+            : null,
+        ),
+        msg ? h('div', { style: S.note }, msg) : null,
+        report
+          ? h('div', null,
+              (report.groups || []).map((g) => h('div', { key: g.key, style: S.row },
+                h('span', { style: { ...S.note, minWidth: 200 } }, `${g.label}: ${g.items?.length || 0} 项`),
+              )),
+            )
+          : null,
+      )
+    }
+
+    // ---- 工作区卫生 ----
+    function HygieneSection() {
+      const [report, setReport] = useState(null)
+      const [busy, setBusy] = useState(false)
+      async function scan() {
+        setBusy(true)
+        try { setReport(await API.hygiene({ dryRun: true })) } finally { setBusy(false) }
+      }
+      return h('div', { style: S.section },
+        h('div', { style: S.sectionTitle }, '工作区临时文件卫生'),
+        h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认不删。'),
+        h('div', { style: S.row }, h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区')),
+        report
+          ? h('div', null, (report.workspaces || []).map((w) => h('div', { key: w.path, style: { margin: '8px 0' } },
+              h('div', { style: S.mono }, w.path),
+              h('div', { style: S.note },
+                `可删除 ${w.summary.deletable.count} · 待确认 ${w.summary.review.count} · 禁止 ${w.summary.protected}`),
+            )))
+          : null,
+      )
+    }
+
+    // ---- 回收站 ----
+    function RecycleSection() {
+      const [count, setCount] = useState(null)
+      const [msg, setMsg] = useState('')
+      const [busy, setBusy] = useState(false)
+      async function probe() {
+        setBusy(true)
+        try { const r = await API.recycleBin({}); setCount(r.items) } finally { setBusy(false) }
+      }
+      async function empty() {
+        setBusy(true); setMsg('')
+        try {
+          const r = await API.recycleBin({ confirm: true })
+          setMsg(r.ok ? `回收站已清空（${r.items ?? '?'} 项）` : '清空失败: ' + r.error)
+          setCount(0)
+        } finally { setBusy(false) }
+      }
+      return h('div', { style: S.section },
+        h('div', { style: S.sectionTitle }, '回收站'),
+        h('div', { style: S.note }, '本插件删除的会话与缓存都进了系统回收站。清空回收站才会真正释放磁盘空间，且不可撤销。'),
+        h('div', { style: S.row },
+          h(Btn, { onClick: probe, disabled: busy }, busy ? '…' : '查看回收站'),
+          count == null ? null : h('span', { style: S.note }, `当前 ${count} 项`),
+          count > 0 ? h(Btn, { danger: true, onClick: empty, disabled: busy }, '清空回收站') : null,
+        ),
+        msg ? h('div', { style: S.note }, msg) : null,
+      )
+    }
+
+    function Panel() {
+      return h('div', { style: S.wrap },
+        h('h2', { style: S.title }, '一体化清理'),
+        h('p', { style: S.desc }, '会话深度清理、磁盘缓存清理、工作区临时文件卫生。删除默认进回收站。'),
+        h(SessionSection),
+        h(CacheSection),
+        h(HygieneSection),
+        h(RecycleSection),
+      )
+    }
+
+    // 左侧栏面板图标：用 currentColor，跟随宿主选中/未选中着色
+    function PanelIcon({ size, active }) {
+      const s = typeof size === 'number' ? size : 20
+      return h('svg', {
+        viewBox: '0 0 64 64', width: s, height: s,
+        fill: 'none', stroke: 'currentColor', strokeWidth: 4,
+        strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true,
+        style: { display: 'block', opacity: active ? 1 : 0.85 },
+      },
+        // 垃圾桶主体的简化轮廓
+        h('path', { d: 'M20 22h24l-2 30a5 5 0 0 1-5 4.5H27a5 5 0 0 1-5-4.5z', fill: 'currentColor', stroke: 'none', opacity: 0.9 }),
+        h('rect', { x: 16, y: 14, width: 32, height: 6, rx: 3, fill: 'currentColor', stroke: 'none' }),
+        h('rect', { x: 27, y: 9, width: 10, height: 5, rx: 2.5, fill: 'currentColor', stroke: 'none' }),
+        h('g', { stroke: 'var(--dsw-alias-bg-elevated, #fff)', strokeWidth: 3.5 },
+          h('line', { x1: 26, y1: 30, x2: 27, y2: 48 }),
+          h('line', { x1: 32, y1: 30, x2: 32, y2: 48 }),
+          h('line', { x1: 38, y1: 30, x2: 37, y2: 48 }),
+        ),
+      )
+    }
+
+    const PANEL_ID = 'unified-cleaner'
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        // 左侧栏入口：面板图标 + 对应主面板
+        ctx.slots.inject('sidebar.panellist', () =>
+          ctx.slots.register(
+            { name: 'sidebar.panellist', id: PANEL_ID, order: 25, label: () => '一体化清理' },
+            PanelIcon,
+          ),
+        )
+        ctx.slots.inject('main', () =>
+          ctx.slots.register({ name: 'main', key: PANEL_ID }, Panel),
+        )
+        // 设置页里也保留一个入口
+        ctx.slots.inject('settings.section', () =>
+          ctx.slots.register(
+            { name: 'settings.section', id: PANEL_ID, order: 60, label: () => '一体化清理' },
+            Panel,
+          ),
+        )
+      },
+    }
+  },
+})

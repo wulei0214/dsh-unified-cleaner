@@ -1,0 +1,97 @@
+// M2 假 DSH_HOME 自测：不触碰真实数据。
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-home-'))
+process.env.DSH_HOME = home
+process.env.TEMP = path.join(home, 'TEMP')
+fs.mkdirSync(process.env.TEMP, { recursive: true })
+
+// os.tmpdir() 读 TMPDIR/TEMP/TMP；为了确定性再显式覆盖
+process.env.TMP = process.env.TEMP
+
+const { normalizeConfig } = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/index.js')
+const { scanCache, purgeCache } = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/m2-cache.js')
+
+function touch(p, daysOld, bytes = 100) {
+  fs.mkdirSync(path.dirname(p), { recursive: true })
+  fs.writeFileSync(p, Buffer.alloc(bytes))
+  const t = new Date(Date.now() - daysOld * 86400000)
+  fs.utimesSync(p, t, t)
+}
+
+// 请求图片：一个过期、一个新鲜
+touch(path.join(home, 'cache/attachments/request-images/aa/old'), 30, 500)
+touch(path.join(home, 'cache/attachments/request-images/bb/new'), 0, 500)
+
+// 投影缓存：孤儿+过期、孤儿但新鲜、有主+过期
+const existing = new Set(['session-11111111-1111-4111-8111-111111111111'])
+touch(path.join(home, 'storages/session_projcache/sessions/22222222-2222-4222-8222-222222222222.json'), 40, 800)
+touch(path.join(home, 'storages/session_projcache/sessions/33333333-3333-4333-8333-333333333333.json'), 0, 800)
+touch(path.join(home, 'storages/session_projcache/sessions/11111111-1111-4111-8111-111111111111.json'), 40, 800)
+
+// 临时目录：过期可删、新鲜保留、保护前缀保留、非白名单前缀保留
+const mk = (name, days) => {
+  const p = path.join(process.env.TEMP, name)
+  fs.mkdirSync(p, { recursive: true })
+  fs.writeFileSync(path.join(p, 'x'), 'x')
+  const t = new Date(Date.now() - days * 86400000)
+  fs.utimesSync(p, t, t)
+}
+mk('dsh-spill-old', 10)
+mk('dsh-spill-new', 0)
+mk('dsh-acl-locks', 100)
+mk('dsh-acl-recovery', 100)
+mk('dsh-subprocess-x', 9)
+mk('other-app-dir', 100)
+
+const cfg = normalizeConfig({})
+const now = Date.now()
+const scan = scanCache(cfg, { existingIds: existing, now })
+
+function expect(cond, msg) {
+  if (!cond) {
+    console.error('FAIL:', msg)
+    process.exitCode = 1
+  } else {
+    console.log('ok:', msg)
+  }
+}
+
+const byKey = Object.fromEntries(scan.groups.map((g) => [g.key, g]))
+expect(byKey.requestImages.items.length === 1, 'requestImages: only expired bucket')
+expect(
+  byKey.requestImages.items[0].path === path.join(home, 'cache/attachments/request-images/aa/old'),
+  'requestImages: correct file',
+)
+expect(byKey.projCache.items.length === 1, 'projCache: only orphan+expired')
+expect(byKey.projCache.items[0].path.includes('22222222'), 'projCache: correct orphan')
+expect(byKey.tempDirs.items.length === 2, 'tempDirs: spill-old + subprocess-x only')
+expect(
+  byKey.tempDirs.items.every((i) => !i.path.includes('dsh-acl-')),
+  'tempDirs: protected prefixes untouched',
+)
+expect(
+  byKey.tempDirs.items.every((i) => !i.path.includes('other-app-dir')),
+  'tempDirs: non-whitelisted untouched',
+)
+
+// dryRun 不删
+const dry = purgeCache(cfg, { existingIds: existing, now, dryRun: true })
+expect(dry.deleted.length === 0, 'dryRun deletes nothing')
+expect(fs.existsSync(path.join(home, 'cache/attachments/request-images/aa/old')), 'dryRun keeps files')
+
+// 真删（permanent，避免测试污染回收站）
+const cfgPerm = normalizeConfig({ deletion: 'permanent' })
+const run = purgeCache(cfgPerm, { existingIds: existing, now, dryRun: false })
+expect(run.deleted.length === 4, `permanent deleted 4 (got ${run.deleted.length})`)
+expect(!fs.existsSync(path.join(home, 'cache/attachments/request-images/aa/old')), 'expired image removed')
+expect(fs.existsSync(path.join(home, 'cache/attachments/request-images/bb/new')), 'fresh image kept')
+expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-spill-new')), 'fresh temp kept')
+expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-acl-locks')), 'protected temp kept')
+expect(fs.existsSync(path.join(process.env.TEMP, 'other-app-dir')), 'unrelated temp kept')
+expect(fs.existsSync(path.join(home, 'storages/session_projcache/sessions/11111111-1111-4111-8111-111111111111.json')), 'owned projcache kept')
+
+fs.rmSync(home, { recursive: true, force: true })
+console.log(process.exitCode ? 'RESULT: FAIL' : 'RESULT: PASS')

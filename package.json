@@ -1,0 +1,63 @@
+{
+  "name": "dsh-unified-cleaner",
+  "version": "0.8.0",
+  "description": "DeepSeek Harness 一体化清理：会话深度清理（连带缓存与索引）、带过期判断的磁盘缓存回收、工作区临时文件卫生。删除默认进系统回收站。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "icon": "./icon.svg",
+  "files": [
+    "lib",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "CHANGELOG.md",
+    "icon.svg"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "dsh",
+    "deepseek-harness",
+    "cleaner",
+    "cleanup",
+    "trash",
+    "session",
+    "cache"
+  ],
+  "homepage": "https://github.com/wulei0214/dsh-unified-cleaner",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wulei0214/dsh-unified-cleaner.git"
+  },
+  "bugs": {
+    "url": "https://github.com/wulei0214/dsh-unified-cleaner/issues"
+  },
+  "license": "MIT",
+  "scripts": {
+    "test": "node test/m1.test.mjs && node test/m2.test.mjs && node test/m3.test.mjs && node test/routes.test.mjs && node test/projectkey.test.mjs && node test/batch.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5 <0.3.0"
+  }
+}

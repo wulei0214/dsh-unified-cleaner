@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Unified cleaner",
+    "description": "One place to clean up DeepSeek Harness data: deep session cleanup with its cache and index, disk cache reclamation with expiry rules, and workspace temp-file hygiene. Deletions go to the Recycle Bin by default.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,89 @@
+# 一体化清理 / Unified cleaner
+
+在同一个入口处理 DeepSeek Harness 在本机留下的三类数据。删除默认走系统回收站。
+
+> 当前状态：三个模块的 Host 端已实装并通过单元测试（假 DSH_HOME 夹具）；设置页「一体化清理」面板已注册。
+
+## 两个入口
+
+- **左侧栏「一体化清理」图标**：点开即主面板，含会话清理、缓存清理、工作区卫生、回收站四块。设置页里也保留同一个入口。
+- **6 个 Host 工具**（也可让模型直接调用）：
+
+| 工具 | 作用 | 是否破坏性 |
+|---|---|---|
+| `unified_cleaner_status` | 显示生效配置 | 只读 |
+| `unified_cache_clean` | M2 磁盘缓存扫描/清理 | 默认 dry-run |
+| `unified_session_list` | M1 会话清单（体积、归档、活跃、仅缓存） | 只读 |
+| `unified_session_purge` | M1 会话深度清理（单条或批量） | 默认 dry-run，执行需 `confirm=true` |
+| `unified_workspace_hygiene` | M3 工作区草稿夹卫生 | 默认只盘点 |
+| `unified_empty_recycle_bin` | 一键清空回收站 | 默认只计数，需 `confirm=true` |
+
+## M1 会话深度清理
+
+一次清干净一个会话在本机的痕迹，不只是从侧边栏隐藏：
+
+- 会话日志目录 `<DSH_HOME>/sessions/<projectKey>/<session-id>/`
+- 投影缓存行 `<DSH_HOME>/storages/session_projcache/sessions/<id>.json`
+- 工作区记账与归档/置顶集合（先走 `workspaceRegistry` 实例方法，再原子改写 `workspace.json` 兜底）
+- 子代理会话级联（按 header 的 `parentSession` 计算，受 `maxCascadeDepth` 限制）
+- 内容提及该会话 id 的临时输出目录
+
+安全边界：运行中的会话整体拒绝（预检整棵级联，任何节点活跃就一个文件都不删）；会话 id 必须是 `session-<uuid>` 或裸 uuid；路径必须落在 `<DSH_HOME>/sessions` 内；符号链接拒删；目标不存在时幂等返回 `existed:false`；删除顺序为「先日志并逐一验证删净 → 再投影缓存 → 最后记账」。
+
+枚举与级联只读 `sessionPersistence.list()` 的 header，不解压或改写 zstd 日志，唯一真源不受影响。
+
+### 批量删除
+
+面板支持勾选多个会话（表头可全选，默认只勾当前筛选出的可删除项），一次操作完成：
+
+1. 点「批量删除…」先出预览，显示将删几个、跳过几个，不删任何文件；
+2. 预览确认后才真正执行。
+
+批量执行只处理本批内部形态完整的会话：**运行中的跳过**、非法 id 跳过、批内重复去重。它**不是事务**——中途失败不回滚已删的会话，结果按「成功/失败/跳过」逐条统计返回。
+
+工具侧同样支持：`unified_session_purge` 传 `sessionIds` 数组即为批量，传 `sessionId` 为单条。
+
+## M2 磁盘缓存清理
+
+带过期判断的派生数据回收：
+
+- `cache/attachments/request-images/` 请求图片缓存（按天数）
+- 没有对应会话日志的投影缓存行（孤儿 + 按天数）
+- `%TEMP%` 下按前缀白名单的 DSH 临时目录：`dsh-spill-`、`dsh-subprocess-`、`dsh-workspace-changes-`、`dsh-acl-skill-`
+
+`dsh-acl-locks`、`dsh-acl-recovery` 永不清理；不做 `dsh-*` 通配。
+
+## M3 工作区临时文件卫生
+
+默认只盘点。只扫草稿夹（`draft`、`temp`、`tmp`、`.draft`），按全局规范分三类：
+
+- 可删除：草稿夹内、文件名命中 `*.tmp` / `*.bak` / `~$*` / `_check-*.js`
+- 待确认：草稿夹内其它文件
+- 禁止删除：命中 `node_modules/**`、`.git/**` 或符号链接
+
+成品目录不在扫描范围内。
+
+## 删除语义
+
+`deletion: recycle`（默认）把删除送入系统回收站，可从回收站还原；`permanent` 为永久删除，需在配置里显式改写。会话日志进回收站后，`DSH_HOME` 空间要等回收站清空才真正释放。
+
+## 配置
+
+在 profile 的 `cordis.patch.yml` 里按行覆盖，全部字段带夹取校验，超出范围会被夹到合法区间而非启动失败。
+
+## 会话归属判定
+
+会话列表的「工作区」列有两级判定：
+
+1. **登记归属**（权威）：`storages/workspace.json` 的 `tables.workspaces.<id>.sessionIds` 里查得到。
+2. **目录推断**（标记「推断」徽标）：查不到时，用会话日志目录名反推工作区路径——目录名形如 `--F-Desktop-django-hotel--`，正是工作区绝对路径编码后的结果。能匹配到已注册工作区就归到它名下。
+
+仍然推断不出工作区的显示「（未登记工作区）」，其目录名（projectKey）会以等宽字体显示，便于人工判断来源。
+
+DSH 只登记「活动时创建的会员」，历史会话、子代理会话、临时工作区创建的会话都不会被补录，因此这类未归属会话数量会很大（本机实测 500 个会话中约 179 个属于此类）。这是 DSH 的既有语义，不是数据损坏。
+
+## 已知限制
+
+- 会话日志与投影缓存没有公开删除 API，直接作用于磁盘布局；升级 DSH 后需重新核对目录结构。
+- 设置面板未在浏览器里做点击级端到端验证（渲染与交互代码已注册且 slot 生效），实际显示效果需人工在设置页确认。
+- 删除逻辑已在假 DSH_HOME 夹具与真实回收站路径上验证；未对真实会话执行过删除。

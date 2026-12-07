@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "一体化清理",
+    "description": "在同一个入口清理 DeepSeek Harness 的本机数据：会话深度清理（连带缓存与索引）、带过期判断的磁盘缓存回收、以及工作区临时文件卫生管理。删除默认移入回收站。",
+    "detail": "docs/DETAIL.md"
+  }
+}
