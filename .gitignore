@@ -6,3 +6,6 @@ Thumbs.db
 # 本地验证产物
 test/.auth-url.txt
 *.png
+
+# 插件市场登记稿（提交到 awesome-dsh-plugin 用，不进本仓库）
+.market/
