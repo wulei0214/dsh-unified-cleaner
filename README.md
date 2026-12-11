@@ -112,13 +112,30 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 ## 开发
 
 ```bash
-npm test        # 6 套单元测试（假 DSH_HOME 夹具，不碰真实数据）
+npm test        # 8 套测试，全部在临时目录上跑，不碰真实数据
 ```
+
+测试可在任意环境运行：**不需要** `DSH_HOME`、不需要本机装过插件。每个测试自建临时
+`DSH_HOME` 夹具；`projectkey.test.mjs` 的真实工作区覆盖段在未设置 `DSH_HOME` 时输出
+`SKIP` 而不中断。CI 见 `.github/workflows/ci.yml`（windows-latest × Node 20/22）。
+
+测试清单：
+
+| 文件 | 覆盖 |
+|---|---|
+| `m1.test.mjs` | 级联计算、dry-run、运行中拒绝、符号链接拒绝、幂等、通知语义 |
+| `m2.test.mjs` | 缓存三类目标的过期判定、dry-run 不删、protected 前缀 |
+| `m3.test.mjs` | 草稿夹分类、保护 glob、**超 40 项仍全删**（D 类回归） |
+| `routes.test.mjs` | 6 条 fetch 路由注册与 dispose |
+| `projectkey.test.mjs` | projectKey 编码规则 + 仓库内 fixture + 真实环境可选段 |
+| `batch.test.mjs` | 批内去重、运行中/非法 id 跳过、非事务逐条结果 |
+| `trash.test.mjs` | 小批量删除 + **84001 字符长路径批量**（stdin 传递回归） |
+| `config.test.mjs` | enabled/confirm 门禁、墓碑过滤、前缀透传、freedBytes |
 
 目录：
 
 ```
-lib/index.js             入口：工具注册 + fetch 路由装配
+lib/index.js             入口：工具注册 + fetch 路由装配 + 配置门禁
 lib/m1-session.js        会话深度清理管线
 lib/m2-cache.js          磁盘缓存扫描/清理
 lib/m3-hygiene.js        工作区草稿夹盘点
@@ -127,7 +144,33 @@ lib/paths.js             DSH_HOME 解析、ID 校验、体积统计
 lib/trash.js             删除唯一出口（回收站 / 永久）
 lib/routes.js            面板调用的 6 条 fetch 路由
 client.js                左侧栏面板
+test/fixtures/           测试夹具（不依赖真实环境）
 ```
+
+## 配置语义补充
+
+### `requireExplicitConfirm` 与 `dryRunByDefault`
+
+两者共同决定「什么情况下真的删」：
+
+| `dryRunByDefault` | `requireExplicitConfirm` | 调用方传 `dryRun:false` | 调用方再传 `confirm:true` |
+|---|---|---|---|
+| `true`（默认） | `true`（默认） | 仍只扫描 | **执行删除** |
+| `true` | `false` | **执行删除** | 执行删除 |
+| `true`/`false` | 任意 | 不传 `dryRun` → 永不删除 | — |
+
+`dryRunByDefault` 是「默认只扫描」的兜底保护，任何配置下**不传 `dryRun:false` 都不会删除**。
+`requireExplicitConfirm` 只决定「显式传了 `dryRun:false` 之后，是否还要再传一次 `confirm:true`」。
+
+### `maxCascadeDepth` 的层数口径
+
+含 root 计层：`1` = 只删 root（不级联子代理）、`2` = root + 直接子代理、`3` = 再含孙代理…
+
+### `tombstoneRetentionDays`
+
+会话删除后在本插件自己的 `storages/dsh-unified-cleaner/tombstones.json` 里留一条墓碑，
+保留期内 `scanSessions` 会用它过滤掉「磁盘已删但宿主仍报告」的幽灵会话；过期条目在下次
+读取时自动清除。磁盘上仍存在目录的会话**不会**被墓碑隐藏。
 
 ## 已知限制
 
