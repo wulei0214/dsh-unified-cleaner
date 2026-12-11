@@ -15,8 +15,10 @@ window.__ModuleLoader__.load({
 
     const API = {
       status: () => fetch('/api/unified-cleaner/status').then((r) => r.json()),
-      sessions: (onlyArchived) =>
-        fetch(`/api/unified-cleaner/sessions?onlyArchived=${onlyArchived ? 1 : 0}&limit=300`).then((r) => r.json()),
+      // D6：默认只取前 300 行用于初始加载；需要全部时显式传 limit（见 SessionSection
+// 的「加载全部」）。后端返回 truncated 字段，面板据此提示。
+      sessions: (onlyArchived, limit = 300) =>
+        fetch(`/api/unified-cleaner/sessions?onlyArchived=${onlyArchived ? 1 : 0}&limit=${limit}`).then((r) => r.json()),
       purge: (payload) =>
         fetch('/api/unified-cleaner/session/purge', {
           method: 'POST',
@@ -129,12 +131,16 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState('')
       const [selected, setSelected] = useState(() => new Set())
       const [showAllRows, setShowAllRows] = useState(false)
+      // D6：后端默认只回 300 行。这里记录是否已请求过「全部」（limit 放宽到极大值），
+      // 以便在截断时给用户明确的提示与「加载全部」入口。
+      const [loadAll, setLoadAll] = useState(false)
 
       const load = useCallback(async () => {
         setBusy(true)
         setMsg('')
         try {
-          const d = await API.sessions(onlyArchived)
+          // 加载全部时把 limit 放大（100000 远大于任何真实会话数）
+          const d = await API.sessions(onlyArchived, loadAll ? 100000 : 300)
           setData(d)
           // 载入后清掉已不存在于当前视图的勾选
           setSelected((prev) => {
@@ -147,7 +153,7 @@ window.__ModuleLoader__.load({
         } finally {
           setBusy(false)
         }
-      }, [onlyArchived])
+      }, [onlyArchived, loadAll])
 
       useEffect(() => { load() }, [load])
 
@@ -262,6 +268,14 @@ window.__ModuleLoader__.load({
             }),
             '只看已归档'),
           h(Btn, { onClick: load, disabled: busy }, busy ? '加载中…' : '刷新'),
+          // D6：明确显示「仅显示前 N 个（共 M 个）」并提供加载全部
+          data && data.truncated
+            ? h('span', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } },
+                `仅显示前 ${data.rows.length} 个（共 ${data.summary.count} 个，另有 ${data.summary.count - data.rows.length} 个未加载）`)
+            : null,
+          data && data.truncated
+            ? h(Btn, { onClick: () => setLoadAll(true), disabled: busy }, '加载全部')
+            : null,
           data ? h('span', { style: S.note }, `共 ${data.summary.count} 个 · ${data.summary.humanBytes}`) : null,
           data && data.summary
             ? h('span', { style: S.note },
