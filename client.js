@@ -182,9 +182,26 @@ window.__ModuleLoader__.load({
         let result = ''
         try {
           const r = await API.purge({ sessionId, dryRun: false, confirm: true })
-          result = r.ok === false
-            ? `拒绝: ${r.error}`
-            : `已删除 ${sessionId}，释放 ${r.humanBytes || bytes(r.freedBytes)}（${r.deleted?.length || 0} 个目录）`
+          // D2：purgeSession 无论成败都回 ok:true，必须按 deleted/failed 区分，
+          // 否则删除失败时面板会显示「已删除 … 释放 0 B（0 个目录）」，误导用户。
+          if (r.ok === false) {
+            result = `拒绝: ${r.error}`
+          } else {
+            const del = r.deleted?.length || 0
+            const failedList = r.failed || []
+            const failReason = failedList.map((f) => f.error).filter(Boolean).slice(0, 2).join('；')
+            if (del === 0 && failedList.length === 0) {
+              result = `${sessionId}：没有可删除的目录（目标不存在或仅剩缓存）`
+            } else if (del === 0) {
+              result = `删除失败 ${sessionId}：${failedList.length} 个目录未能删除` +
+                (failReason ? `（${failReason}）` : '') + '，文件仍在磁盘上'
+            } else if (failedList.length > 0) {
+              result = `部分删除 ${sessionId}：已删 ${del} 个目录、释放 ${r.humanBytes || bytes(r.freedBytes)}，` +
+                `${failedList.length} 个未能删除` + (failReason ? `（${failReason}）` : '')
+            } else {
+              result = `已删除 ${sessionId}，释放 ${r.humanBytes || bytes(r.freedBytes)}（${del} 个目录）`
+            }
+          }
           setPlan(null)
         } catch (e) {
           result = '删除失败: ' + e.message
