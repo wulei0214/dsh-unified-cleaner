@@ -1,6 +1,6 @@
 {
   "name": "dsh-unified-cleaner",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "DeepSeek Harness 一体化清理：会话深度清理（连带缓存与索引）、带过期判断的磁盘缓存回收、工作区临时文件卫生。删除默认进系统回收站。",
   "type": "module",
   "main": "lib/index.js",
@@ -42,7 +42,7 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "node test/m1.test.mjs && node test/m2.test.mjs && node test/m3.test.mjs && node test/routes.test.mjs && node test/projectkey.test.mjs && node test/batch.test.mjs && node test/trash.test.mjs && node test/config.test.mjs && node test/wiring.test.mjs && node test/d2-report.test.mjs && node test/d34-tombstone.test.mjs && node test/s123-safety.test.mjs && node test/d5d6p3.test.mjs"
+    "test": "node test/m1.test.mjs && node test/m2.test.mjs && node test/m3.test.mjs && node test/routes.test.mjs && node test/projectkey.test.mjs && node test/batch.test.mjs && node test/trash.test.mjs && node test/config.test.mjs && node test/wiring.test.mjs && node test/d2-report.test.mjs && node test/d34-tombstone.test.mjs && node test/s123-safety.test.mjs && node test/d5d6p3.test.mjs && node test/ui-label-title.test.mjs"
   },
   "dsh": {
     "bundle": {

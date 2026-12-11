@@ -279,7 +279,7 @@ window.__ModuleLoader__.load({
           data ? h('span', { style: S.note }, `共 ${data.summary.count} 个 · ${data.summary.humanBytes}`) : null,
           data && data.summary
             ? h('span', { style: S.note },
-                `未归属 ${data.summary.ungrouped ?? 0} · 其中按目录推断 ${data.summary.inferred ?? 0}`)
+                `未归属 ${data.summary.ungrouped ?? 0} · 其中按目录推断 ${data.summary.inferred ?? 0}（这些会话未在工作区记录里登记归属，是按日志目录名反推的）`)
             : null,
           data?.summary?.filteredByTombstone > 0
             ? h('span', { style: S.note },
@@ -297,7 +297,7 @@ window.__ModuleLoader__.load({
               },
             },
               h('span', { style: S.note }, `已选 ${selected.size} 个`),
-              h(Btn, { onClick: doBatchPlan, disabled: busy }, '批量删除…'),
+              h(Btn, { onClick: doBatchPlan, disabled: busy }, '批量删除'),
               h(Btn, { onClick: () => setSelected(new Set()), disabled: busy }, '清空选择'),
             )
           : null,
@@ -333,6 +333,7 @@ window.__ModuleLoader__.load({
                     })),
                   h('th', { style: S.th }, '工作区'),
                   h('th', { style: S.th }, '会话'),
+                  h('th', { style: S.th }, '会话标题'),
                   h('th', { style: S.th }, '大小'),
                   h('th', { style: S.th }, '状态'),
                   h('th', { style: S.th }, ''),
@@ -350,27 +351,53 @@ window.__ModuleLoader__.load({
                     h('td', { style: { ...S.td, maxWidth: 180 } },
                       h('div', { style: { fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                         r.workspaceTitle || (r.projectKey ? '（未登记工作区）' : '未分组'),
+                        // 「推断」= 该会话未在 workspace.json 记录归属，是按日志目录名反推的，
+                        // 不等于官方登记。用 title 属性说明，避免用户困惑。
                         r.inferred
                           ? h('span', {
+                              title: '该会话没有在工作区记录里登记归属，这里是按日志目录名反推的',
                               style: {
                                 marginLeft: 6, fontSize: 10, padding: '1px 5px', borderRadius: 4,
                                 border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)',
                                 color: 'var(--dsw-alias-text-secondary, #777)',
+                                cursor: 'help',
                               },
-                            }, '推断')
+                            }, '按目录推断')
                           : null),
                       r.workspacePath
                         ? h('div', { style: { ...S.note, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.workspacePath)
                         : r.projectKey
                           ? h('div', { style: { ...S.note, ...S.mono, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, r.projectKey)
                           : null),
-                    h('td', { style: { ...S.td, ...S.mono } },
-                      r.sessionId,
+                    // 会话标题（来自投影缓存的 title）：方便用户辨认是哪个会话，
+                    // 比只显示一长串 session id 有用得多
+                    h('td', { style: { ...S.td, maxWidth: 260 } },
+                      h('div', {
+                        style: {
+                          fontWeight: 600,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        },
+                        title: r.title || '',
+                      }, r.title || '（无标题）'),
+                      h('div', {
+                        style: {
+                          ...S.note,
+                          ...S.mono,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          fontSize: 11,
+                        },
+                        title: r.sessionId,
+                      }, r.sessionId),
                       r.parent ? h('div', { style: S.note }, '子代理 · ' + r.parent) : null),
                     h('td', { style: S.td }, bytes(r.bytes)),
                     h('td', { style: S.td }, r.active ? '运行中' : r.archived ? '已归档' : (r.onDisk ? '正常' : '仅缓存')),
                     h('td', { style: S.td },
-                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || r.active }, r.active ? '运行中' : '删除…')),
+                      // 按钮文字就是动作本身，不加省略号（避免看起来还有别的内容）
+                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || r.active }, r.active ? '运行中' : '删除')),
                   ),
                 )),
               ),

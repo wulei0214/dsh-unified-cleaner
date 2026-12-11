@@ -66,7 +66,7 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 |---|---|
 | `unified_cleaner_status` | 显示生效配置与路由注册状态 |
 | `unified_cache_clean` | M2 缓存扫描/清理 |
-| `unified_session_list` | 会话清单 |
+| `unified_session_list` | 会话清单（含会话标题，来自投影缓存） |
 | `unified_session_purge` | 会话清理（单条 `sessionId` 或批量 `sessionIds`） |
 | `unified_workspace_hygiene` | 工作区卫生 |
 | `unified_empty_recycle_bin` | 清空回收站 |
