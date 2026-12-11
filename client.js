@@ -44,7 +44,16 @@ window.__ModuleLoader__.load({
     }
 
     const S = {
-      wrap: { padding: '4px 0', color: 'var(--dsw-alias-text-primary, #222)' },
+      wrap: {
+        padding: '4px 0',
+        color: 'var(--dsw-alias-text-primary, #222)',
+        // 面板内容自成滚动容器：内容再高也只在面板内滚，绝不撑破宿主页面布局
+        // （此前 628 行表格会把整页撑到无响应、无法上下滚动）
+        height: '100%',
+        maxHeight: '100%',
+        overflowY: 'auto',
+        overscrollBehavior: 'contain',
+      },
       title: { fontSize: 16, fontWeight: 600, margin: '0 0 4px' },
       desc: { fontSize: 13, color: 'var(--dsw-alias-text-secondary, #666)', margin: '0 0 16px' },
       section: {
@@ -110,6 +119,8 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 会话清理 ----
+    // 行数上限：628 行表格在低端机上渲染 + diff 都重，先渲染前 80 行，点「展开」再看全部
+    const ROW_LIMIT = 80
     function SessionSection() {
       const [onlyArchived, setOnlyArchived] = useState(true)
       const [data, setData] = useState(null)
@@ -117,6 +128,7 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
       const [selected, setSelected] = useState(() => new Set())
+      const [showAllRows, setShowAllRows] = useState(false)
 
       const load = useCallback(async () => {
         setBusy(true)
@@ -160,6 +172,8 @@ window.__ModuleLoader__.load({
         try {
           const r = await API.purge({ sessionId, dryRun: true })
           setPlan(r)
+        } catch (e) {
+          setMsg('预览失败: ' + e.message)
         } finally { setBusy(false) }
       }
       async function doDelete(sessionId) {
@@ -288,7 +302,7 @@ window.__ModuleLoader__.load({
                   h('th', { style: S.th }, '状态'),
                   h('th', { style: S.th }, ''),
                 )),
-                h('tbody', null, data.rows.map((r) =>
+                h('tbody', null, (showAllRows ? data.rows : data.rows.slice(0, ROW_LIMIT)).map((r) =>
                   h('tr', { key: r.sessionId },
                     h('td', { style: S.td },
                       h('input', {
@@ -325,6 +339,11 @@ window.__ModuleLoader__.load({
                   ),
                 )),
               ),
+              !showAllRows && data.rows.length > ROW_LIMIT
+                ? h('div', { style: { ...S.row, justifyContent: 'center' } },
+                    h(Btn, { onClick: () => setShowAllRows(true) },
+                      `显示全部 ${data.rows.length} 行（当前仅前 ${ROW_LIMIT} 行）`))
+                : null,
             )
           : null,
       )
@@ -337,7 +356,12 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState('')
       async function scan() {
         setBusy(true); setMsg('')
-        try { setReport(await API.cache({ dryRun: true })) } finally { setBusy(false) }
+        try {
+          const r = await API.cache({ dryRun: true })
+          setReport(r)
+        } catch (e) {
+          setMsg('扫描失败: ' + e.message)
+        } finally { setBusy(false) }
       }
       async function clean() {
         setBusy(true); setMsg('')
@@ -371,19 +395,29 @@ window.__ModuleLoader__.load({
     function HygieneSection() {
       const [report, setReport] = useState(null)
       const [busy, setBusy] = useState(false)
+      const [msg, setMsg] = useState('')
       async function scan() {
-        setBusy(true)
-        try { setReport(await API.hygiene({ dryRun: true })) } finally { setBusy(false) }
+        setBusy(true); setMsg('')
+        try {
+          setReport(await API.hygiene({ dryRun: true }))
+        } catch (e) {
+          setMsg('扫描失败: ' + e.message)
+        } finally { setBusy(false) }
       }
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '工作区临时文件卫生'),
         h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认不删。'),
         h('div', { style: S.row }, h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区')),
+        msg ? h('div', { style: S.note }, msg) : null,
         report
           ? h('div', null, (report.workspaces || []).map((w) => h('div', { key: w.path, style: { margin: '8px 0' } },
               h('div', { style: S.mono }, w.path),
               h('div', { style: S.note },
                 `可删除 ${w.summary.deletable.count} · 待确认 ${w.summary.review.count} · 禁止 ${w.summary.protected}`),
+              (w.truncated?.deletable > 0 || w.truncated?.review > 0)
+                ? h('div', { style: S.note },
+                    `明细仅显示前 40 条（另有可删除 ${w.truncated.deletable} 条、待确认 ${w.truncated.review} 条未列出）`)
+                : null,
             )))
           : null,
       )
@@ -396,14 +430,22 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       async function probe() {
         setBusy(true)
-        try { const r = await API.recycleBin({}); setCount(r.items) } finally { setBusy(false) }
+        try { const r = await API.recycleBin({}); setCount(r.items) }
+        catch (e) { setMsg('查询失败: ' + e.message) }
+        finally { setBusy(false) }
       }
       async function empty() {
         setBusy(true); setMsg('')
         try {
           const r = await API.recycleBin({ confirm: true })
-          setMsg(r.ok ? `回收站已清空（${r.items ?? '?'} 项）` : '清空失败: ' + r.error)
-          setCount(0)
+          if (r.ok) {
+            setMsg(`回收站已清空（${r.items ?? '?'} 项）`)
+            setCount(0)
+          } else {
+            setMsg('清空失败: ' + r.error)
+          }
+        } catch (e) {
+          setMsg('清空失败: ' + e.message)
         } finally { setBusy(false) }
       }
       return h('div', { style: S.section },
