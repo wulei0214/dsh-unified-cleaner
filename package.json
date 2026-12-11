@@ -42,7 +42,7 @@
   },
   "license": "MIT",
   "scripts": {
-    "test": "node test/m1.test.mjs && node test/m2.test.mjs && node test/m3.test.mjs && node test/routes.test.mjs && node test/projectkey.test.mjs && node test/batch.test.mjs && node test/trash.test.mjs && node test/config.test.mjs && node test/wiring.test.mjs && node test/d2-report.test.mjs"
+    "test": "node test/m1.test.mjs && node test/m2.test.mjs && node test/m3.test.mjs && node test/routes.test.mjs && node test/projectkey.test.mjs && node test/batch.test.mjs && node test/trash.test.mjs && node test/config.test.mjs && node test/wiring.test.mjs && node test/d2-report.test.mjs && node test/d34-tombstone.test.mjs"
   },
   "dsh": {
     "bundle": {
