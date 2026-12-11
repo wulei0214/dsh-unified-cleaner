@@ -9,8 +9,8 @@ fs.mkdirSync(path.join(home, 'sessions', 'proj-a'), { recursive: true })
 fs.mkdirSync(path.join(home, 'storages', 'session_projcache', 'sessions'), { recursive: true })
 fs.mkdirSync(path.join(home, 'storages'), { recursive: true })
 
-const m1 = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/m1-session.js')
-const wi = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/workspace-index.js')
+const m1 = await import(new URL('../lib/m1-session.js', import.meta.url).href)
+const wi = await import(new URL('../lib/workspace-index.js', import.meta.url).href)
 
 let fails = 0
 function expect(cond, msg) {
@@ -157,6 +157,37 @@ try {
 } catch (e) {
   console.log('skip symlink test (privilege):', e.message)
 }
+
+// —— P1-4 契约：只通知实际删除成功的 id（纯函数，可精确锁定部分失败语义）——
+expect(
+  JSON.stringify(m1.selectNotifiableIds(['a', 'b', 'c'], new Set(['a', 'c']))) === JSON.stringify(['a', 'c']),
+  'P1-4: partial failure -> only successful ids notified',
+)
+expect(m1.selectNotifiableIds(['a', 'b'], new Set()).length === 0, 'P1-4: all failed -> notify nobody')
+expect(m1.selectNotifiableIds(['a'], new Set(['a'])).length === 1, 'P1-4: all succeeded -> notify all')
+
+// —— P1-4 端到端：成功路径下 notified 与实际删除集合一致 ——
+const ROOT2 = id(60)
+const CHILD2 = id(61)
+mkSession(ROOT2)
+mkSession(CHILD2)
+const snap2 = [
+  { header: { id: ROOT2 } },
+  { header: { id: CHILD2, parentSession: ROOT2 } },
+]
+const notifiedIds = []
+const deps2 = {
+  ...deps,
+  listSnapshots: async () =>
+    snap2.filter((s) => fs.existsSync(path.join(home, 'sessions', 'proj-a', s.header.id))),
+  notifyRemoved: (sid) => notifiedIds.push(sid),
+}
+const okRun = await m1.purgeSession(ROOT2, deps2, { ...opts, dryRun: false })
+expect(okRun.deleted.length === 2, `P1-4: both deleted (got ${okRun.deleted.length})`)
+expect(
+  notifiedIds.length === 2 && notifiedIds.every((sid) => [ROOT2, CHILD2].includes(sid)),
+  `P1-4: notified exactly the 2 deleted ids (got ${notifiedIds.length})`,
+)
 
 fs.rmSync(home, { recursive: true, force: true })
 console.log(fails === 0 ? 'RESULT: PASS' : `RESULT: FAIL (${fails})`)

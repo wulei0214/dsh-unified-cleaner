@@ -11,8 +11,8 @@ fs.mkdirSync(process.env.TEMP, { recursive: true })
 // os.tmpdir() 读 TMPDIR/TEMP/TMP；为了确定性再显式覆盖
 process.env.TMP = process.env.TEMP
 
-const { normalizeConfig } = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/index.js')
-const { scanCache, purgeCache } = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/m2-cache.js')
+const { normalizeConfig } = await import(new URL('../lib/index.js', import.meta.url).href)
+const { scanCache, purgeCache } = await import(new URL('../lib/m2-cache.js', import.meta.url).href)
 
 function touch(p, daysOld, bytes = 100) {
   fs.mkdirSync(path.dirname(p), { recursive: true })

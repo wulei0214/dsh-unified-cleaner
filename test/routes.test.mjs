@@ -1,7 +1,5 @@
 // routes.js 的假 ctx 自测：验证 connection 可用时注册、不可用时明确报未注册。
-const { registerRoutes } = await import(
-  'file:///F:/DSH/plugins/dsh-unified-cleaner/lib/routes.js'
-)
+const { registerRoutes } = await import(new URL('../lib/routes.js', import.meta.url).href)
 
 let fails = 0
 const expect = (cond, msg) => {

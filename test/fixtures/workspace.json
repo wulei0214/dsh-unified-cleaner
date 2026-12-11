@@ -1,0 +1,22 @@
+{
+  "unit": { "name": "workspace", "version": 2 },
+  "global": { "archivedSessionIds": [], "pinnedSessionIds": [] },
+  "tables": {
+    "workspaces": {
+      "ws-dsh-test": { "path": "F:\\DSH\\test_demo", "title": "test_demo", "sessionIds": [] },
+      "ws-hotel": { "path": "F:\\Desktop\\django-hotel", "title": "django-hotel", "sessionIds": [] },
+      "ws-apostrophe": {
+        "path": "C:\\Users\\wu'lei\\Documents\\deepseek-harness\\default-workspace",
+        "title": "default-workspace",
+        "sessionIds": []
+      },
+      "ws-flight": { "path": "F:\\WorkBuddy\\AgentFiles\\flight-2.5d", "title": "flight-2.5d", "sessionIds": [] }
+    }
+  },
+  "__projectKeys": [
+    "--F-DSH-test_demo--",
+    "--F-Desktop-django-hotel--",
+    "--C-Users-wu~0027lei-Documents-deepseek-harness-default-workspace--",
+    "--F-WorkBuddy-AgentFiles-flight-2.5d--"
+  ]
+}

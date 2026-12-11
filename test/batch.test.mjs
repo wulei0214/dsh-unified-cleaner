@@ -8,7 +8,7 @@ process.env.DSH_HOME = home
 fs.mkdirSync(path.join(home, 'sessions', 'proj'), { recursive: true })
 fs.mkdirSync(path.join(home, 'storages', 'session_projcache', 'sessions'), { recursive: true })
 
-const { purgeSessions } = await import('file:///F:/DSH/plugins/dsh-unified-cleaner/lib/m1-session.js')
+const { purgeSessions } = await import(new URL('../lib/m1-session.js', import.meta.url).href)
 
 let fails = 0
 const expect = (c, m) => {
