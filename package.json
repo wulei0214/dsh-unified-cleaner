@@ -1,6 +1,6 @@
 {
   "name": "dsh-unified-cleaner",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "DeepSeek Harness 一体化清理：会话深度清理（连带缓存与索引）、带过期判断的磁盘缓存回收、工作区临时文件卫生。删除默认进系统回收站。",
   "type": "module",
   "main": "lib/index.js",
