@@ -22,6 +22,7 @@ function touch(p, daysOld, bytes = 100) {
 }
 
 // 请求图片：一个过期、一个新鲜
+// S4：现在只清理「无主」缓存（分桶关联不到现存会话）才删，见下方专项断言。
 touch(path.join(home, 'cache/attachments/request-images/aa/old'), 30, 500)
 touch(path.join(home, 'cache/attachments/request-images/bb/new'), 0, 500)
 
@@ -92,6 +93,32 @@ expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-spill-new')), 'fresh temp 
 expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-acl-locks')), 'protected temp kept')
 expect(fs.existsSync(path.join(process.env.TEMP, 'other-app-dir')), 'unrelated temp kept')
 expect(fs.existsSync(path.join(home, 'storages/session_projcache/sessions/11111111-1111-4111-8111-111111111111.json')), 'owned projcache kept')
+
+// —— S4：请求图片缓存只清理无主的，有主的必须保留 ——
+// 结论：持久附件在 ~/.dsh/attachments/v1（内容寻址），request-images 只是请求期缓存；
+// 但插件外部无法保证任意 DSH 版本下都能重建，因此改为「无主 + 过期」才清理。
+const OWNED_ID = 'session-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+const ownedBucket = OWNED_ID.replace(/^session-/u, '').slice(0, 8)
+const ownedExisting = new Set([OWNED_ID])
+
+// 有主分桶：分桶名取自会话 id，内容过期也**不得**清理
+touch(path.join(home, `cache/attachments/request-images/${ownedBucket}/owned-old`), 40, 400)
+// 无主分桶：过期可清理
+touch(path.join(home, 'cache/attachments/request-images/zz/orphan-old'), 40, 400)
+
+const cfgS4 = normalizeConfig({})
+const scanS4 = scanCache(cfgS4, { existingIds: ownedExisting, now })
+const riS4 = scanS4.groups.find((g) => g.key === 'requestImages').items.map((i) => i.path)
+expect(!riS4.some((p) => p.includes(ownedBucket)),
+  `S4: cache bucket owned by a live session is kept (got ${JSON.stringify(riS4)})`)
+expect(riS4.some((p) => p.includes('orphan-old')), 'S4: orphan expired cache is eligible')
+
+const runS4 = purgeCache(normalizeConfig({ deletion: 'permanent' }),
+  { existingIds: ownedExisting, now, dryRun: false })
+expect(fs.existsSync(path.join(home, `cache/attachments/request-images/${ownedBucket}/owned-old`)),
+  'S4: owned cache file survives a real purge')
+expect(!fs.existsSync(path.join(home, 'cache/attachments/request-images/zz/orphan-old')),
+  'S4: orphan cache file removed')
 
 fs.rmSync(home, { recursive: true, force: true })
 console.log(process.exitCode ? 'RESULT: FAIL' : 'RESULT: PASS')
