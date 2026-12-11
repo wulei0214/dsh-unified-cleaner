@@ -375,11 +375,14 @@ window.__ModuleLoader__.load({
       const [report, setReport] = useState(null)
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
+      // S2：缓存清理与其余破坏性入口统一为二次确认（原先点一次即执行）
+      const [confirmClean, setConfirmClean] = useState(false)
       async function scan() {
         setBusy(true); setMsg('')
         try {
           const r = await API.cache({ dryRun: true })
           setReport(r)
+          setConfirmClean(false)
         } catch (e) {
           setMsg('扫描失败: ' + e.message)
         } finally { setBusy(false) }
@@ -387,23 +390,39 @@ window.__ModuleLoader__.load({
       async function clean() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.cache({ dryRun: false })
+          // S2：后端现在要求 dryRun:false + confirm:true 才真正删除
+          const r = await API.cache({ dryRun: false, confirm: true })
           // 用后端按实际删除项累加的 freedBytes，避免把失败项体积也算进释放量
           const freed = r.humanFreedBytes || bytes(r.freedBytes) || '0 B'
           setMsg(`已清理 ${r.deleted?.length || 0} 项，释放约 ${freed}` +
             ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
           setReport(r)
-        } catch (e) { setMsg('清理失败: ' + e.message) } finally { setBusy(false) }
+        } catch (e) { setMsg('清理失败: ' + e.message) } finally {
+          setBusy(false)
+          setConfirmClean(false)
+        }
       }
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '磁盘缓存清理'),
         h('div', { style: S.note }, '请求图片缓存、孤儿投影缓存行、过期 DSH 临时目录。'),
         h('div', { style: S.row },
           h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描'),
-          report && report.summary?.items > 0
-            ? h(Btn, { danger: true, onClick: clean, disabled: busy }, `清理 ${report.summary.items} 项 · ${report.summary.humanBytes}`)
+          report && report.summary?.items > 0 && !confirmClean
+            ? h(Btn, {
+                danger: true,
+                onClick: () => setConfirmClean(true),
+                disabled: busy,
+              }, `清理 ${report.summary.items} 项 · ${report.summary.humanBytes}`)
             : null,
         ),
+        confirmClean
+          ? h('div', { style: S.row },
+              h('span', { style: S.note },
+                `确认清理 ${report?.summary?.items ?? '?'} 项缓存（约 ${report?.summary?.humanBytes ?? '0 B'}）？删除进回收站，可还原。`),
+              h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
+              h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
+            )
+          : null,
         msg ? h('div', { style: S.note }, msg) : null,
         report
           ? h('div', null,
@@ -420,18 +439,54 @@ window.__ModuleLoader__.load({
       const [report, setReport] = useState(null)
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
+      // S2：补面板入口，与工具能力对齐（原先只能通过模型工具触发）
+      const [confirmClean, setConfirmClean] = useState(false)
       async function scan() {
         setBusy(true); setMsg('')
         try {
           setReport(await API.hygiene({ dryRun: true }))
+          setConfirmClean(false)
         } catch (e) {
           setMsg('扫描失败: ' + e.message)
         } finally { setBusy(false) }
       }
+      async function clean() {
+        setBusy(true); setMsg('')
+        try {
+          const r = await API.hygiene({ dryRun: false })
+          if (r.ok === false) {
+            setMsg(`清理被拒绝：${r.hint || r.error}`)
+          } else if (r.dryRun !== false) {
+            setMsg('当前 hygiene.mode 不是 trash，只盘点不删除。')
+          } else {
+            setMsg(`已清理 ${r.deleted?.length || 0} 项，释放 ${r.humanBytes || bytes(r.freedBytes)}` +
+              ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
+          }
+          setReport(r)
+        } catch (e) { setMsg('清理失败: ' + e.message) } finally {
+          setBusy(false)
+          setConfirmClean(false)
+        }
+      }
+      const totalDeletable = report?.summary?.deletable?.count ?? 0
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '工作区临时文件卫生'),
-        h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认不删。'),
-        h('div', { style: S.row }, h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区')),
+        h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认只盘点。'),
+        h('div', { style: S.row },
+          h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区'),
+          totalDeletable > 0 && report?.dryRun === true && !confirmClean
+            ? h(Btn, { danger: true, onClick: () => setConfirmClean(true), disabled: busy },
+                `清理 ${totalDeletable} 项 · ${report.summary.humanBytes}`)
+            : null,
+        ),
+        confirmClean
+          ? h('div', { style: S.row },
+              h('span', { style: S.note },
+                `确认清理 ${totalDeletable} 项草稿临文件？删除进回收站，可还原。`),
+              h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
+              h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
+            )
+          : null,
         msg ? h('div', { style: S.note }, msg) : null,
         report
           ? h('div', null, (report.workspaces || []).map((w) => h('div', { key: w.path, style: { margin: '8px 0' } },
