@@ -1,7 +1,9 @@
 // trash.js 回归测试：
-//   1. 单文件/目录移入回收站（用 permanent 模式避免测试污染回收站的部分见 m2/m3）；
-//   2. 大批量长路径（>300 条）不再因 Windows 环境变量长度上限失败（P1-6）。
-// 注意：本测试会真实写文件到临时目录，删除后仅校验路径消失。
+//   1. 单文件/目录移入回收站（permanent 模式，不污染回收站）
+//   2. 大批量长路径（>300 条）不再因 Windows 环境变量长度上限失败（P1-6）
+//   3. 中文/非 ASCII 路径走真实回收站（P0 编码回归，见下方说明）
+//
+// 注意：本测试会真实写文件到临时目录；第 3 组会真的把文件移入系统回收站。
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -42,6 +44,41 @@ expect(r2.deleted.length === 400, `long batch deleted all 400 (got ${r2.deleted.
 expect(r2.failed.length === 0, `long batch no failures (${r2.failed.length})`)
 const left = fs.existsSync(deepDir) ? fs.readdirSync(deepDir).length : 0
 expect(left === 0, `no files left in deep dir (got ${left})`)
+
+// —— 3) 中文/非 ASCII 路径走真实回收站（P0 编码回归）——
+// 本用例专门守护 PowerShell stdin 编码：Windows PowerShell 5.1 的
+// [Console]::InputEncoding 默认是系统 ANSI 代码页（简中=gb2312），若 PS 脚本里
+// 不显式设成 UTF8，UTF-8 中文路径会被按 GB2312 解码成乱码 → Test-Path 返回 false
+// → 文件残留并报 path still exists。因此**必须用 permanent:false 走真实回收站路径**，
+// 不能改成 permanent:true（那样绕开 PowerShell，测不到这个缺陷）。
+//
+// 测试安全：这里会把文件移入系统回收站。**不要**在测试里调用插件的 emptyRecycleBin()——
+// 那会清空用户整个回收站（含无关文件）。用一个带唯一标记的临时目录名便于人工识别残留。
+const CN_MARKER = 'uc-cn-测试草稿-勿删'
+const cnRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-cnenc-'))
+const cnDir = path.join(cnRoot, CN_MARKER)
+fs.mkdirSync(cnDir, { recursive: true })
+const cnFile = path.join(cnDir, '中文报告.tmp')
+const cnFile2 = path.join(cnDir, '日本語テスト-中文混合.tmp')
+fs.writeFileSync(cnFile, 'x')
+fs.writeFileSync(cnFile2, 'x')
+expect(fs.existsSync(cnFile), 'cn file exists before recycle')
+
+const r3 = trashPaths([cnFile, cnFile2], { permanent: false })
+expect(r3.deleted.length === 2, `cn paths recycled (deleted ${r3.deleted.length})`)
+expect(r3.failed.length === 0, `cn paths no failures (${JSON.stringify(r3.failed)})`)
+expect(!fs.existsSync(cnFile), 'cn file gone after recycle')
+expect(!fs.existsSync(cnFile2), 'cn+ja mixed name gone after recycle')
+
+// 中文目录整体删除（目录名同样含中文）
+const cnSub = path.join(cnRoot, '子目录-中文')
+fs.mkdirSync(cnSub, { recursive: true })
+fs.writeFileSync(path.join(cnSub, 'a.tmp'), 'x')
+const r4 = trashPaths([cnSub], { permanent: false })
+expect(r4.deleted.length === 1 && r4.failed.length === 0, 'cn directory recycled')
+expect(!fs.existsSync(cnSub), 'cn directory gone after recycle')
+
+fs.rmSync(cnRoot, { recursive: true, force: true })
 
 fs.rmSync(root, { recursive: true, force: true })
 console.log(fails === 0 ? 'RESULT: PASS' : `RESULT: FAIL (${fails})`)
