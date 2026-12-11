@@ -1,6 +1,14 @@
 # 变更记录
 
 
+## 0.8.3
+
+修复 0.8.2 引入的一个 P0 回归，并清掉一处残留死代码。
+
+- **P0 中文/非 ASCII 路径无法移入回收站**（0.8.2 由「环境变量改 stdin」引入）：Windows PowerShell 5.1 的 `[Console]::InputEncoding` 默认是系统 ANSI 代码页（简体中文为 gb2312/CP936），而 Node 以 UTF-8 字节写入 stdin。于是 UTF-8 中文路径被按 GB2312 解码成乱码，`Test-Path` 全部返回 false，脚本既不删也不报错，JS 侧存在性校验报 `path still exists after recycle`。实测码点：期望「测」=27979，子进程实际收到 23092；`[Console]::InputEncoding` 报告 `gb2312`。现在在 `ReadToEnd()` 之前显式声明 UTF-8，实测码点与文件删除均正确。纯 ASCII 路径不受影响，这也是原测试全绿的原因。
+- 新增走**真实回收站**（`permanent: false`）的中文路径回归用例：中文文件名、中文+日文混合名、中文目录名三种；专测 PowerShell stdin 编码，不可改为 `permanent: true`（那样会绕开 PowerShell，测不到该缺陷）。已实测：移除 UTF-8 声明后该用例 6 项失败、exit 1。
+- 删除 `workspace-index.js` 里仍残留的 `projectKeyOfSession` 函数体（0.8.2 只移除了调用与注入，函数本身还在，与 CHANGELOG 描述不符）。
+
 ## 0.8.2
 
 以第三方代码审查工单（13 项）为依据的整轮修复。按「先让测试可信，再修功能」的顺序进行。
