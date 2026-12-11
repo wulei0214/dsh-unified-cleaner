@@ -43,7 +43,8 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 ### 磁盘缓存清理
 
-- 请求图片缓存（`cache/attachments/request-images`）
+- 请求图片缓存（`cache/attachments/request-images`）：只清理**无主**（所属会话已不存在）
+  且过期的条目。持久附件在 `~/.dsh/attachments/v1/<sha256>`，不在清理范围内
 - 孤儿投影缓存行（对应会话已不存在）
 - 过期的 DSH 临时目录（按前缀白名单）
 
@@ -70,7 +71,20 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 | `unified_workspace_hygiene` | 工作区卫生 |
 | `unified_empty_recycle_bin` | 清空回收站 |
 
-破坏性工具默认都是 dry-run，必须显式 `confirm: true` 才执行。
+破坏性工具统一为两段式确认：必须同时传 `dryRun: false` 与 `confirm: true` 才执行
+（会话清理、缓存清理、工作区卫生一致）。只传 `dryRun: false` 仍按预演处理。
+
+例外与补充：
+- `unified_empty_recycle_bin` 只认 `confirm: true`，且**默认禁止模型调用**（见下）。
+- 该加固由 `session.requireExplicitConfirm` 控制；设为 `false` 后 `dryRun: false` 即可执行。
+- `dryRunByDefault` 依然独立生效：不传 `dryRun` 时任何工具都不会删除。
+
+### 清空回收站需要用户在场
+
+`recycleBin.allowModelEmpty`（默认 `false`）为 `false` 时，模型工具只会回报回收站的
+条目数并提示去面板操作，**不会**清空。原因是该操作会删掉整个系统回收站的内容——
+包括用户手动删除的、与本插件完全无关的文件，且不可撤销。面板上的「清空回收站」
+入口不受此限制（由用户亲手触发，并带二次确认）。
 
 ## 配置
 
@@ -90,6 +104,8 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
       requestImagesExpireDays: 7
       orphanProjCacheExpireDays: 7
       tempDirsExpireDays: 3
+    recycleBin:
+      allowModelEmpty: false         # 模型能否自行清空整个系统回收站（默认否）
 ```
 
 完整字段见 [cordis.patch.yml](./cordis.patch.yml)。
@@ -100,8 +116,11 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 - 会话 ID 必须匹配 `session-<uuid>` / 裸 uuid，路径穿越直接拒绝
 - 删除路径必须落在 `<DSH_HOME>/sessions` 内，符号链接拒删
 - 删除顺序：先日志并逐一验证删净 → 再投影缓存 → 最后记账
-- 目标不存在时幂等返回，不虚报成功
+- 目标不存在时幂等返回（计入 `skipped`，不虚报成功）
 - 批量删除**不是事务**：中途失败不回滚已删的，逐条如实汇报
+- 工作区卫生只接受**已注册工作区**的路径，其他路径返回 `unknown-workspace` 且不动任何文件
+- 草稿夹内的 `node_modules` / `.git` 在任意层级都受保护（不参与盘点，更不会被删）
+- 清空回收站默认不允许模型触发，须用户从面板操作
 
 ## 兼容性
 
@@ -112,31 +131,42 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 ## 开发
 
 ```bash
-npm test        # 8 套测试，全部在临时目录上跑，不碰真实数据
+npm test        # 13 套测试
 ```
 
 测试可在任意环境运行：**不需要** `DSH_HOME`、不需要本机装过插件。每个测试自建临时
 `DSH_HOME` 夹具；`projectkey.test.mjs` 的真实工作区覆盖段在未设置 `DSH_HOME` 时输出
 `SKIP` 而不中断。CI 见 `.github/workflows/ci.yml`（windows-latest × Node 20/22）。
 
+> **一处例外**：`trash.test.mjs` 的中文路径用例会把一个很小的临时文件**真实移入系统
+> 回收站**。这是刻意的——它专门守护 PowerShell stdin 的编码（GB2312 会把中文路径解码
+> 成乱码导致删不掉），改成 `permanent: true` 就绕开了 PowerShell、测不到该缺陷。
+> 测试残留带唯一目录名便于识别；测试**不会**调用插件的 `emptyRecycleBin()`
+> （那会清空用户整个回收站）。其余测试只在临时目录里操作。
+
 测试清单：
 
 | 文件 | 覆盖 |
 |---|---|
-| `m1.test.mjs` | 级联计算、dry-run、运行中拒绝、符号链接拒绝、幂等、通知语义 |
-| `m2.test.mjs` | 缓存三类目标的过期判定、dry-run 不删、protected 前缀 |
-| `m3.test.mjs` | 草稿夹分类、保护 glob、**超 40 项仍全删**（D 类回归） |
+| `m1.test.mjs` | 级联计算、dry-run、运行中拒绝、符号链接拒绝、幂等、通知语义（P1-4） |
+| `m2.test.mjs` | 缓存三类目标的过期判定、dry-run 不删、protected 前缀、freedBytes |
+| `m3.test.mjs` | 草稿夹分类、**保护 glob 任意层级**（D1）、超 40 项仍全删、深度跳过计数 |
 | `routes.test.mjs` | 6 条 fetch 路由注册与 dispose |
 | `projectkey.test.mjs` | projectKey 编码规则 + 仓库内 fixture + 真实环境可选段 |
-| `batch.test.mjs` | 批内去重、运行中/非法 id 跳过、非事务逐条结果 |
-| `trash.test.mjs` | 小批量删除 + **84001 字符长路径批量**（stdin 传递回归） |
+| `batch.test.mjs` | 批内去重、运行中/非法 id 跳过、**批量只调用一次删除**（P-1） |
+| `trash.test.mjs` | 小批量 + 84001 字符长路径（stdin 传递）+ **中文路径真实回收站** |
 | `config.test.mjs` | enabled/confirm 门禁、墓碑过滤、前缀透传、freedBytes |
+| `wiring.test.mjs` | 入口装配：6 工具 + 6 路由 + 工具/路由一致性 + 禁用 + 工作区解析（T1） |
+| `d2-report.test.mjs` | 删除失败不显示「已删除」：分类契约 + render 文本（D2） |
+| `d34-tombstone.test.mjs` | 仅缓存会话清理后消失（D3）、旧删除记录补时间戳（D4） |
+| `s123-safety.test.mjs` | 工作区路径校验（S1）、缓存清理需确认（S2）、模型禁止清空回收站（S3） |
+| `d5d6p3.test.mjs` | 不存在路径进 skipped（D5）、列表截断与加载全部（D6）、清扫只读文件头+递归（P-3） |
 
 目录：
 
 ```
 lib/index.js             入口：工具注册 + fetch 路由装配 + 配置门禁
-lib/m1-session.js        会话深度清理管线
+lib/m1-session.js        会话深度清理管线（规划/执行分离，批量一次删除）
 lib/m2-cache.js          磁盘缓存扫描/清理
 lib/m3-hygiene.js        工作区草稿夹盘点
 lib/workspace-index.js   工作区记账与 projectKey 推断
@@ -146,6 +176,10 @@ lib/routes.js            面板调用的 6 条 fetch 路由
 client.js                左侧栏面板
 test/fixtures/           测试夹具（不依赖真实环境）
 ```
+
+`unified_session_list` 与面板列表在名义上是只读的，但扫描时会**按保留期回写删除记录
+文件**（`storages/dsh-unified-cleaner/tombstones.json`，清理过期条目并给旧格式条目补
+时间戳）。只影响这个插件自己的小文件，不触碰会话或缓存数据。
 
 ## 配置语义补充
 
