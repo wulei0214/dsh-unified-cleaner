@@ -66,5 +66,58 @@ expect(realMany.workspaces[0].deletable.length === 40, 'detail still trimmed aft
 expect(realMany.freedBytes === TOTAL, `freedBytes counted from deleted items (got ${realMany.freedBytes})`)
 fs.rmSync(ws2, { recursive: true, force: true })
 
+// —— D1 回归：保护规则必须匹配任意层级的 node_modules / .git ——
+// 原先保护 glob 被编译成整条路径锚定的 `^node_modules/.*$`，但 walk() 的相对
+// 路径基准是工作区根，草稿夹内是 `temp/node_modules/...`，永远匹配不上，
+// 导致草稿夹里的依赖目录可被 `mode=trash` + `deletion=permanent` 永久删除。
+const ws3 = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-m3-protect-'))
+const mkIn = (base, rel, content = 'x') => {
+  const p = path.join(base, rel)
+  fs.mkdirSync(path.dirname(p), { recursive: true })
+  fs.writeFileSync(p, content)
+}
+// 草稿夹内
+mkIn(ws3, 'temp/node_modules/pkg/a.tmp')
+mkIn(ws3, 'temp/.git/objects/b.bak')
+mkIn(ws3, 'temp/ok.tmp')                    // 应可删除
+// 工作区根下（原有行为不得回退）
+mkIn(ws3, 'node_modules/x/a.tmp')
+mkIn(ws3, '.git/objects/c.bak')
+mkIn(ws3, 'draft/node_modules/deep/d.bak')
+
+const { scanWorkspace } = await import(new URL('../lib/m3-hygiene.js', import.meta.url).href)
+const cfgH = normalizeConfig({}).hygiene
+const scan3 = scanWorkspace(ws3, cfgH)
+const del3 = scan3.deletable.map((f) => f.rel.split(path.sep).join('/'))
+const rev3 = scan3.review.map((f) => f.rel.split(path.sep).join('/'))
+
+expect(!del3.some((r) => r.includes('node_modules')), 'D1: draft node_modules never deletable')
+expect(!del3.some((r) => r.includes('.git')), 'D1: draft .git never deletable')
+expect(!rev3.some((r) => r.includes('node_modules')), 'D1: draft node_modules not in review either')
+expect(!rev3.some((r) => r.includes('.git')), 'D1: draft .git not in review either')
+expect(del3.some((r) => r.endsWith('temp/ok.tmp')), 'D1: normal draft file still deletable')
+expect(scan3.protected.length > 0, `D1: protected entries counted (got ${scan3.protected.length})`)
+expect(
+  scan3.protected.some((p) => p.rel.split(path.sep).join('/').includes('node_modules')),
+  'D1: node_modules reported as protected',
+)
+
+// 工作区根下的 node_modules（不在草稿夹内）本来就不被扫描，这里验证不误入 deletable
+expect(!del3.some((r) => r.startsWith('node_modules/')), 'D1: workspace-root node_modules untouched')
+expect(!del3.some((r) => r.startsWith('.git/')), 'D1: workspace-root .git untouched')
+
+// 深度上限计数（修复前静默丢弃）
+const deepRoot = path.join(ws3, 'draft')
+let cur = deepRoot
+for (let i = 0; i < 15; i++) {
+  cur = path.join(cur, `d${i}`)
+}
+fs.mkdirSync(cur, { recursive: true })
+fs.writeFileSync(path.join(cur, 'too-deep.tmp'), 'x')
+const scanDeep = scanWorkspace(ws3, cfgH)
+expect(scanDeep.depthSkippedDirs > 0, `D1: depth-skipped dirs reported (got ${scanDeep.depthSkippedDirs})`)
+
+fs.rmSync(ws3, { recursive: true, force: true })
+
 console.log(fails === 0 ? 'RESULT: PASS' : `RESULT: FAIL (${fails})`)
 process.exit(fails === 0 ? 0 : 1)
