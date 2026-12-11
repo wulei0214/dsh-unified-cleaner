@@ -250,6 +250,10 @@ window.__ModuleLoader__.load({
             ? h('span', { style: S.note },
                 `未归属 ${data.summary.ungrouped ?? 0} · 其中按目录推断 ${data.summary.inferred ?? 0}`)
             : null,
+          data?.summary?.filteredByTombstone > 0
+            ? h('span', { style: S.note },
+                `· 已隐藏 ${data.summary.filteredByTombstone} 个已删除的残留条目`)
+            : null,
         ),
         msg ? h('div', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } }, msg) : null,
         selected.size > 0
@@ -367,7 +371,10 @@ window.__ModuleLoader__.load({
         setBusy(true); setMsg('')
         try {
           const r = await API.cache({ dryRun: false })
-          setMsg(`已清理 ${r.deleted?.length || 0} 项，释放约 ${r.summary?.humanBytes || '0 B'}`)
+          // 用后端按实际删除项累加的 freedBytes，避免把失败项体积也算进释放量
+          const freed = r.humanFreedBytes || bytes(r.freedBytes) || '0 B'
+          setMsg(`已清理 ${r.deleted?.length || 0} 项，释放约 ${freed}` +
+            ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally { setBusy(false) }
       }
@@ -428,6 +435,8 @@ window.__ModuleLoader__.load({
       const [count, setCount] = useState(null)
       const [msg, setMsg] = useState('')
       const [busy, setBusy] = useState(false)
+      // 二次确认：清空的是整个系统回收站（含用户手动删除的无关文件），不可撤销
+      const [confirmEmpty, setConfirmEmpty] = useState(false)
       async function probe() {
         setBusy(true)
         try { const r = await API.recycleBin({}); setCount(r.items) }
@@ -446,16 +455,40 @@ window.__ModuleLoader__.load({
           }
         } catch (e) {
           setMsg('清空失败: ' + e.message)
-        } finally { setBusy(false) }
+        } finally {
+          setBusy(false)
+          setConfirmEmpty(false)
+        }
       }
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '回收站'),
-        h('div', { style: S.note }, '本插件删除的会话与缓存都进了系统回收站。清空回收站才会真正释放磁盘空间，且不可撤销。'),
+        h('div', { style: S.note },
+          '本插件删除的会话与缓存都进了系统回收站。'),
+        h('div', {
+          style: {
+            ...S.note,
+            margin: '6px 0',
+            padding: '8px 10px',
+            borderRadius: 8,
+            border: '1px solid var(--dsw-alias-border-danger, #d9534f)',
+            color: 'var(--dsw-alias-text-danger, #b3261e)',
+          },
+        },
+          '⚠ 清空回收站会删除「整个系统回收站」的全部内容——包括你手动删除的其他文件，不只是本插件删的；且不可撤销。'),
         h('div', { style: S.row },
           h(Btn, { onClick: probe, disabled: busy }, busy ? '…' : '查看回收站'),
           count == null ? null : h('span', { style: S.note }, `当前 ${count} 项`),
-          count > 0 ? h(Btn, { danger: true, onClick: empty, disabled: busy }, '清空回收站') : null,
+          count > 0 && !confirmEmpty
+            ? h(Btn, { danger: true, onClick: () => setConfirmEmpty(true), disabled: busy }, '清空回收站')
+            : null,
         ),
+        confirmEmpty
+          ? h('div', { style: S.row },
+              h('span', { style: S.note }, `确认清空全部 ${count ?? '?'} 项？此操作不可撤销。`),
+              h(Btn, { danger: true, onClick: empty, disabled: busy }, busy ? '清空中…' : '确认清空'),
+              h(Btn, { onClick: () => setConfirmEmpty(false), disabled: busy }, '取消'),
+            )
+          : null,
         msg ? h('div', { style: S.note }, msg) : null,
       )
     }
