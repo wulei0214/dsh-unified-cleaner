@@ -44,3 +44,12 @@ test('工作区预演渲染出 planId',async()=>{
   const text=textOf(tools.unified_workspace_hygiene,{dryRun:true,result:r})
   assert.match(text,new RegExp(`planId=${r.planId}`))
 })
+
+test('后台任务渲染出 jobId，而不是伪装成「没有可删目录」',async()=>{
+  const p=await tools.unified_session_purge.execute({sessionIds:[sid],dryRun:false})
+  const started=await tools.unified_session_purge.execute({sessionIds:[sid],dryRun:false,confirm:true,planId:p.planId,async:true})
+  assert.match(started.jobId,/^ucj_/)
+  const text=textOf(tools.unified_session_purge,{sessionIds:[sid],dryRun:false,result:started})
+  assert.match(text,new RegExp(`jobId=${started.jobId}`))
+  assert.ok(!/NOTHING/u.test(text),`后台任务不应渲染成 NOTHING，实际：${text}`)
+})
