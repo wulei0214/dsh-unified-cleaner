@@ -43,6 +43,15 @@ window.__ModuleLoader__.load({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload),
         }).then((r) => r.json()),
+      // R-13/R-17：后台任务轮询与停止
+      job: (jobId) =>
+        fetch(`/api/unified-cleaner/status?jobId=${encodeURIComponent(jobId)}`).then((r) => r.json()),
+      cancelJob: (jobId) =>
+        fetch('/api/unified-cleaner/session/purge', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ cancel: jobId }),
+        }).then((r) => r.json()),
     }
 
     const S = {
@@ -129,6 +138,7 @@ window.__ModuleLoader__.load({
       const [plan, setPlan] = useState(null)
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
+      const [job, setJob] = useState(null)
       const [selected, setSelected] = useState(() => new Set())
       const [showAllRows, setShowAllRows] = useState(false)
       // D6：后端默认只回 300 行。这里记录是否已请求过「全部」（limit 放宽到极大值），
@@ -254,17 +264,49 @@ window.__ModuleLoader__.load({
         let result = ''
         let skippedDetail = []
         try {
-          const r = await API.purge({ sessionIds: batchIds, dryRun: false, confirm: true })
+          // R-13/R-17：批量转后台执行，面板轮询进度并可请求停止
+          const started = await API.purge({
+            sessionIds: batchIds,
+            dryRun: false,
+            confirm: true,
+            planId: plan?.planId,
+            async: true,
+          })
+          if (started.ok === false) {
+            result = `批量删除被拒绝：${started.error}${started.hint ? `（${started.hint}）` : ''}`
+            setBusy(false)
+            await load()
+            setMsg(result)
+            return
+          }
+          let final = null
+          if (started.jobId) {
+            setJob({ jobId: started.jobId, processed: 0, total: batchIds.length, phase: 'start' })
+            for (;;) {
+              const st = await API.job(started.jobId)
+              setJob({
+                jobId: started.jobId,
+                processed: st.progress?.processed ?? 0,
+                total: st.progress?.total ?? batchIds.length,
+                phase: st.progress?.phase ?? 'execute',
+              })
+              if (st.done) { final = st; break }
+              await new Promise((r) => setTimeout(r, 400))
+            }
+            setJob(null)
+          }
+          const r = final?.result ?? started
           const skipped = r.skipped?.length ?? 0
           skippedDetail = r.skipped ?? []
           result =
             `批量删除完成：成功 ${r.deletedSessions ?? 0} 个，失败 ${r.failedSessions ?? 0} 个，跳过 ${skipped} 个，`
             + `移入回收站 ${r.humanBytes || bytes(r.freedBytes)}（仍占用磁盘）`
+            + (r.cancelled ? '（已按请求停止后续处理）' : '')
           setPlan(null)
           setSelected(new Set())
         } catch (e) {
           result = '批量删除失败: ' + e.message
-        } finally { setBusy(false) }
+        } finally { setBusy(false); setJob(null) }
         if (skippedDetail.length > 0) {
           const byReason = {}
           for (const s of skippedDetail) byReason[s.reason] = (byReason[s.reason] ?? 0) + 1
@@ -332,6 +374,36 @@ window.__ModuleLoader__.load({
             : null,
         ),
         msg ? h('div', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } }, msg) : null,
+        // R-17：进度条 + 停止后续处理（不中断当前文件操作）
+        job
+          ? h('div', { style: { marginTop: 8 } },
+              h('div', { style: { ...S.row, justifyContent: 'space-between' } },
+                h('span', { style: S.note },
+                  `正在处理：${job.processed}/${job.total}（${job.phase === 'plan' ? '预检' : '执行'}）`),
+                h(Btn, {
+                  onClick: () => API.cancelJob(job.jobId).catch(() => {}),
+                  disabled: busy === false,
+                }, '停止后续处理'),
+              ),
+              h('div', {
+                style: {
+                  height: 6,
+                  borderRadius: 3,
+                  background: 'var(--dsw-alias-bg-subtle, #eee)',
+                  overflow: 'hidden',
+                },
+              },
+                h('div', {
+                  style: {
+                    height: '100%',
+                    width: `${job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0}%`,
+                    background: 'var(--dsw-alias-text-primary, #333)',
+                    transition: 'width .2s',
+                  },
+                }),
+              ),
+            )
+          : null,
         selected.size > 0
           ? h('div', {
               style: {

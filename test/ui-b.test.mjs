@@ -8,3 +8,5 @@ test('回收站清空需手输确认词',()=>{assert.match(src,/高风险操作/
 test('会话支持搜索与排序',()=>{assert.match(src,/搜索标题或会话 ID/);assert.match(src,/按最近使用/);assert.match(src,/只看未归属/);assert.match(src,/只看仅缓存/)})
 test('全选范围可区分',()=>{assert.match(src,/当前视图 \$\{rows\.length\}/);assert.match(src,/视图外/)})
 test('状态接口暴露模式',()=>{const idx=fs.readFileSync(new URL('../lib/index.js',import.meta.url),'utf8');assert.match(idx,/hygieneMode: resolved\.hygiene\.mode/);assert.match(idx,/trashCapability: trashCapability\(\)/)})
+test('批量执行走后台并显示进度',()=>{assert.match(src,/async: true/);assert.match(src,/正在处理：/);assert.match(src,/停止后续处理/);assert.match(src,/API\.cancelJob/)})
+test('取消与进度走同一状态通道',()=>{const r=fs.readFileSync(new URL('../lib/routes.js',import.meta.url),'utf8');assert.match(r,/jobStatus/);assert.match(r,/jobCancel/);assert.match(r,/body\.cancel/);const v=fs.readFileSync(new URL('../lib/m3-hygiene.js',import.meta.url),'utf8');assert.match(v,/runHygieneAsync/);assert.match(v,/fs\.promises|node:fs\/promises/)})
