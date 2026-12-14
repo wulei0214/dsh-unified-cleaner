@@ -25,10 +25,11 @@ const expect = (c, m) => { if (!c) { console.error('FAIL:', m); fails++ } else c
 
 const res = runHygiene([ws], cfg, {})
 expect(res.dryRun === true, 'default is dry-run')
-expect(res.summary.deletable.count === 2, `deletable=2 (got ${res.summary.deletable.count})`)
+expect(res.summary.deletable.count === 1, `deletable=1 (got ${res.summary.deletable.count})`)
 const dpaths = res.workspaces[0].deletable.map((f) => f.rel).sort()
 expect(dpaths.some((p) => p.endsWith('build.tmp')), 'build.tmp deletable')
-expect(dpaths.some((p) => p.endsWith('old.bak')), 'old.bak deletable')
+expect(res.workspaces[0].review.some(f=>f.rel.endsWith('old.bak')), 'old.bak in review')
+expect(runHygiene([ws],normalizeConfig({hygiene:{patterns:['*.bak']}})).workspaces[0].deletable.some(f=>f.rel.endsWith('old.bak')), 'explicit bak opt-in')
 expect(res.workspaces[0].review.some((f) => f.rel.endsWith('notes.txt')), 'notes.txt in review')
 expect(!res.workspaces[0].deletable.some((f) => f.rel.includes('node_modules')), 'node_modules protected')
 expect(!res.workspaces[0].deletable.some((f) => f.rel.includes('src')), 'src not scanned')
@@ -36,7 +37,7 @@ expect(!res.workspaces[0].deletable.some((f) => f.rel.includes('src')), 'src not
 // trash 模式清理可删除项（permanent 测试）
 const cfgTrash = normalizeConfig({ deletion: 'permanent', hygiene: { mode: 'trash' } })
 const run = runHygiene([ws], cfgTrash, { dryRun: false })
-expect(run.deleted.length === 2, `trash deleted 2 (got ${run.deleted.length})`)
+expect(run.deleted.length === 1 && fs.existsSync(path.join(ws,'draft/old.bak')), 'only temporary file removed')
 expect(!fs.existsSync(path.join(ws, 'draft/build.tmp')), 'build.tmp removed')
 expect(fs.existsSync(path.join(ws, 'draft/sub/notes.txt')), 'review file kept')
 expect(fs.existsSync(path.join(ws, 'draft/node_modules/dep.js')), 'protected kept')

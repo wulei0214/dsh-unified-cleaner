@@ -67,7 +67,9 @@ expect(fs.existsSync(path.join(OUTSIDE, 'draft', 'a.tmp')),
   'S1: files under unregistered path untouched')
 
 // 注册路径正常执行
-const insideRes = await hygieneTool.execute({ workspacePath: WS, dryRun: false })
+const preview = await hygieneTool.execute({ workspacePath: WS, dryRun: false })
+expect(preview.dryRun && fs.existsSync(path.join(WS,'draft/a.tmp')), 'missing confirm: preview only')
+const insideRes = await hygieneTool.execute({ workspacePath: WS, dryRun: false, confirm:true, planId:preview.planId })
 expect(insideRes.ok !== false, 'S1: registered path allowed')
 expect(!fs.existsSync(path.join(WS, 'draft', 'a.tmp')),
   'S1: files under registered path actually deleted')
@@ -95,7 +97,7 @@ const noConfirm = await cacheTool.execute({ dryRun: false })
 expect(noConfirm.dryRun === true, 'S2: cache without confirm stays dry-run')
 expect(fs.existsSync(imgFile), 'S2: cache file kept without confirm')
 
-const withConfirm = await cacheTool.execute({ dryRun: false, confirm: true })
+const withConfirm = await cacheTool.execute({ dryRun: false, confirm: true, planId:noConfirm.planId })
 expect(withConfirm.dryRun === false, 'S2: cache with confirm executes')
 expect(!fs.existsSync(imgFile), 'S2: cache file removed with confirm')
 

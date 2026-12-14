@@ -494,7 +494,7 @@ window.__ModuleLoader__.load({
       async function clean() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.hygiene({ dryRun: false })
+          const r = await API.hygiene({ dryRun: false, confirm: true, planId: report.planId })
           if (r.ok === false) {
             setMsg(`清理被拒绝：${r.hint || r.error}`)
           } else if (r.dryRun !== false) {
@@ -515,7 +515,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认只盘点。'),
         h('div', { style: S.row },
           h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区'),
-          totalDeletable > 0 && report?.dryRun === true && !confirmClean
+          report?.mode === 'trash' && totalDeletable > 0 && report?.dryRun === true && !confirmClean
             ? h(Btn, { danger: true, onClick: () => setConfirmClean(true), disabled: busy },
                 `清理 ${totalDeletable} 项 · ${report.summary.humanBytes}`)
             : null,

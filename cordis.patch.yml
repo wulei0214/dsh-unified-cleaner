@@ -49,7 +49,6 @@
             - .draft
           patterns:
             - '*.tmp'
-            - '*.bak'
             - '~$*'
             - '_check-*.js'
           protectedGlobs:
