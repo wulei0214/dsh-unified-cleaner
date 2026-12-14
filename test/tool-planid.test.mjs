@@ -1,0 +1,46 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+const home=fs.mkdtempSync(path.join(os.tmpdir(),'uc-planid-'))
+process.env.DSH_HOME=home
+const sid='session-12345678-1111-4111-8111-000000000001'
+fs.mkdirSync(path.join(home,'sessions','p',sid),{recursive:true})
+const ws=path.join(home,'ws')
+fs.mkdirSync(path.join(ws,'draft'),{recursive:true})
+fs.writeFileSync(path.join(ws,'draft','a.tmp'),'x')
+const {apply}=await import('../lib/index.js')
+const tools={}
+const services={workspaceRegistry:{list:()=>[{path:ws}]},sessionPersistence:{list:async()=>[{header:{id:sid}}]},agents:{get:()=>null}}
+const ctx={tools:{register:(t)=>{tools[t.name]=t;return ()=>{}}},effect:(f)=>f(),inject:(_,f)=>f(ctx),get:(n)=>services[n]}
+apply(ctx,{hygiene:{mode:'trash'}})
+const textOf=(tool,args)=>tool.output.render(args,args.result).map((p)=>p.text).join('\n')
+
+test('会话预演渲染出 planId',async()=>{
+  const r=await tools.unified_session_purge.execute({sessionId:sid,dryRun:false})
+  assert.match(r.planId,/^ucp_/)
+  const text=textOf(tools.unified_session_purge,{sessionId:sid,dryRun:true,result:r})
+  assert.match(text,new RegExp(`planId=${r.planId}`),`render 应含 planId，实际：${text}`)
+})
+
+test('批量预演渲染出 planId',async()=>{
+  const r=await tools.unified_session_purge.execute({sessionIds:[sid],dryRun:false})
+  assert.match(r.planId,/^ucp_/)
+  const text=textOf(tools.unified_session_purge,{sessionIds:[sid],dryRun:true,result:r})
+  assert.match(text,new RegExp(`planId=${r.planId}`))
+})
+
+test('缓存预演渲染出 planId',async()=>{
+  const r=await tools.unified_cache_clean.execute({dryRun:false})
+  assert.match(r.planId,/^ucp_/)
+  const text=textOf(tools.unified_cache_clean,{dryRun:true,result:r})
+  assert.match(text,new RegExp(`planId=${r.planId}`))
+})
+
+test('工作区预演渲染出 planId',async()=>{
+  const r=await tools.unified_workspace_hygiene.execute({dryRun:false})
+  assert.match(r.planId,/^ucp_/)
+  const text=textOf(tools.unified_workspace_hygiene,{dryRun:true,result:r})
+  assert.match(text,new RegExp(`planId=${r.planId}`))
+})
