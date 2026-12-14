@@ -139,9 +139,12 @@ const purgeRes = await p3Ctx._tools.get('unified_session_purge').execute({
   planId: p3Plan.planId,
 })
 expect(purgeRes.ok === true, 'P-3: purge ok')
-expect(purgeRes.tempSweep.some((p) => p.includes(realDir)),
-  `P-3: nested content attributed and swept (tempSweep=${JSON.stringify(purgeRes.tempSweep)})`)
-expect(!fs.existsSync(realDir), 'P-3: nested temp dir removed')
+// R-06：仅「内容提及」不足以证明归属，只进 review 桶，不自动删
+expect(purgeRes.tempSweep.length === 0, 'R-06: content-only dir is not swept')
+expect((purgeRes.tempReview ?? []).some((r) => r.path.includes(realDir)),
+  `R-06: content-only dir listed for review (review=${JSON.stringify(purgeRes.tempReview)})`)
+expect(fs.existsSync(realDir), 'R-06: content-only dir kept on disk')
+fs.rmSync(realDir, { recursive: true, force: true })
 
 // 巨型文件：内容只在文件头，验证不会因整读而超时/失败
 const bigDir = path.join(realTmp, `dsh-spill-p3big-${Date.now()}`)
@@ -161,9 +164,28 @@ const purgeRes2 = await p3bCtx._tools.get('unified_session_purge').execute({
   confirm: true,
   planId: p3bPlan.planId,
 })
-expect(purgeRes2.tempSweep.some((p) => p.includes(bigDir)),
-  'P-3: large file with match in head is attributed')
-expect(!fs.existsSync(bigDir), 'P-3: large temp dir removed')
+// 巨文件同样只有内容证据 → 仍只进 review
+expect((purgeRes2.tempReview ?? []).some((r) => r.path.includes(bigDir)),
+  'R-06: large content-only dir listed for review')
+expect(fs.existsSync(bigDir), 'R-06: large content-only dir kept')
+fs.rmSync(bigDir, { recursive: true, force: true })
+
+// 名字里带会话 id 的目录：归属可证，允许自动清理
+const nameDir = path.join(realTmp, `dsh-spill-${needle}`)
+fs.mkdirSync(nameDir, { recursive: true })
+fs.writeFileSync(path.join(nameDir, 'out.txt'), 'data')
+const p3cCtx = makeCtx([{ header: { id: needle } }])
+plugin2.apply(p3cCtx, { deletion: 'permanent', session: { sweepTempOutputs: true } })
+const p3cPlan = await p3cCtx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
+const purgeRes3 = await p3cCtx._tools.get('unified_session_purge').execute({
+  sessionId: needle,
+  dryRun: false,
+  confirm: true,
+  planId: p3cPlan.planId,
+})
+expect(purgeRes3.tempSweep.some((p) => p.includes(nameDir)),
+  `R-06: name-attributed dir swept (swept=${JSON.stringify(purgeRes3.tempSweep)})`)
+expect(!fs.existsSync(nameDir), 'R-06: name-attributed dir removed')
 
 fs.rmSync(tmpRoot, { recursive: true, force: true })
 fs.rmSync(realTmp ? dirName && path.join(realTmp, dirName) : '', { recursive: true, force: true })
