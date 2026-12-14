@@ -87,3 +87,39 @@ DSH 只登记「活动时创建的会员」，历史会话、子代理会话、�
 - 会话日志与投影缓存没有公开删除 API，直接作用于磁盘布局；升级 DSH 后需重新核对目录结构。
 - 设置面板未在浏览器里做点击级端到端验证（渲染与交互代码已注册且 slot 生效），实际显示效果需人工在设置页确认。
 - 删除逻辑已在假 DSH_HOME 夹具与真实回收站路径上验证；未对真实会话执行过删除。
+- 扫描与删除仍是同步实现（批量已合并为一次回收站子进程调用）；大目录扫描会短暂占用主线程。
+- 清理记录只有数据通道与恢复检查，面板尚未提供「清理记录」可视化区块。
+- 「概览四卡」「执行进度条」「停止后续处理」尚未实现。
+
+## 执行流程（0.10.0 起）
+
+```text
+预演（dryRun:false 或省略）
+  ├─ 校验：模块开关 → 布局 → 回收站能力 → 模式
+  ├─ 扫描并签发一次性 planId（默认 10 分钟）
+  └─ 返回 candidates / blockers / plannedBytes
+
+执行（dryRun:false + confirm:true + planId）
+  ├─ 计划校验：缺失→plan-required；伪造→plan-mismatch；过期→plan-expired
+  ├─ 逐项复核：仍在计划内、仍在允许根内、不是符号链接、命中保护规则
+  ├─ 删除经 trash.js（回收站 / 永久）
+  └─ 只对「删除成功 ∪ 确认仅缓存」的会话做缓存/记账/清扫/通知/墓碑
+```
+
+## 错误码
+
+| 码 | 含义 |
+|---|---|
+| `module-disabled` | 模块被禁用 |
+| `confirm-required` | 缺 `confirm:true` |
+| `plan-required` / `plan-mismatch` / `plan-expired` | 计划缺失 / 伪造 / 过期 |
+| `mode-report-only` | 工作区处于只盘点模式 |
+| `layout-unverified` | DSH 布局未验证，已降级只读 |
+| `trash-unavailable` | 回收站不可用，拒绝执行 |
+| `unknown-existence` | 会话存在性或运行状态无法确认 |
+| `invalid-config` | 草稿目录或保护规则非法 |
+| `session-active` | 会话仍在运行 |
+| `path-outside-sessions` / `symlink-refused` | 越界 / 符号链接 |
+| `unknown-workspace` | 未注册工作区 |
+| `invalid-json` | 请求体不是合法 JSON |
+| `nothing-to-do` | 计划内已无可处理项 |

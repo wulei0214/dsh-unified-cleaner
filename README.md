@@ -71,8 +71,16 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 | `unified_workspace_hygiene` | 工作区卫生 |
 | `unified_empty_recycle_bin` | 清空回收站 |
 
-破坏性工具统一为两段式确认：必须同时传 `dryRun: false` 与 `confirm: true` 才执行
-（会话清理、缓存清理、工作区卫生一致）。只传 `dryRun: false` 仍按预演处理。
+破坏性工具统一为**两段式**：先预演拿 `planId`，再带 `planId` + `dryRun: false` + `confirm: true` 执行
+（会话清理、缓存清理、工作区卫生一致）。
+
+```text
+1) { dryRun: false }                          → 预演，返回 planId / candidates / blockers
+2) { dryRun: false, confirm: true, planId }   → 执行，只处理预演时那份清单
+```
+
+缺 `planId` 返回 `plan-required`；计划过期返回 `plan-expired`；同一 `planId` 用一次即作废
+（默认 10 分钟有效，`plan.ttlMinutes` 可调）。执行期间新增的文件不纳入本次清理。
 
 例外与补充：
 - `unified_empty_recycle_bin` 只认 `confirm: true`，且**默认禁止模型调用**（见下）。
@@ -113,14 +121,19 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 ## 安全边界
 
 - 运行中的会话一律拒绝（预检整棵级联，任一节点活跃就一个文件都不删）
+- 活跃状态**无法确认**同样拒绝（`agents.get` 抛错 → `unknown`），不当作不活跃
 - 会话 ID 必须匹配 `session-<uuid>` / 裸 uuid，路径穿越直接拒绝
 - 删除路径必须落在 `<DSH_HOME>/sessions` 内，符号链接拒删
 - 删除顺序：先日志并逐一验证删净 → 再投影缓存 → 最后记账
+- 目录删除失败的会话**不碰**它的缓存/记账/临时目录/通知/墓碑（失败隔离）
 - 目标不存在时幂等返回（计入 `skipped`，不虚报成功）
 - 批量删除**不是事务**：中途失败不回滚已删的，逐条如实汇报
 - 工作区卫生只接受**已注册工作区**的路径，其他路径返回 `unknown-workspace` 且不动任何文件
+- 草稿目录只接受单段目录名；越界、盘符、符号链接/目录联接一律拒绝
 - 草稿夹内的 `node_modules` / `.git` 在任意层级都受保护（不参与盘点，更不会被删）
 - 清空回收站默认不允许模型触发，须用户从面板操作
+- 回收站不可用时**拒绝执行**，绝不降级为永久删除
+- DSH 布局探测不通过时全局只读（`layout-unverified`）
 
 ## 兼容性
 
@@ -205,6 +218,20 @@ test/fixtures/           测试夹具（不依赖真实环境）
 会话删除后在本插件自己的 `storages/dsh-unified-cleaner/tombstones.json` 里留一条墓碑，
 保留期内 `scanSessions` 会用它过滤掉「磁盘已删但宿主仍报告」的幽灵会话；过期条目在下次
 读取时自动清除。磁盘上仍存在目录的会话**不会**被墓碑隐藏。
+
+### `plan` / `history`
+
+```yaml
+plan:
+  ttlMinutes: 10        # 预演签发的计划有效期，过期需重新扫描
+history:
+  maxBytes: 5242880     # history.jsonl 超过即滚动归档（不删除，保留最近 keepFiles 份）
+  keepFiles: 20
+```
+
+清理记录写在 `storages/dsh-unified-cleaner/history.jsonl`：只追加、按 DSH_HOME 相对化路径、
+不写文件内容。面板经 `GET /api/unified-cleaner/status?history=1` 读取，
+`?restore=<opId>` 做恢复检查（文件是否回到原位、关联信息是否需人工核对）。
 
 ## 已知限制
 
