@@ -20,3 +20,5 @@ test('坏 JSON',async()=>assert.equal((await routes.hygiene.fetch(new Request('h
 for(const bad of ['../other','C:foo','a/b','CON','..','~','\\\\share','draft.'])test('无效目录 '+bad,()=>assert.deepEqual(normalizeConfig({hygiene:{draftDirs:[bad]}}).hygiene.draftDirs,[]))
 test('默认保护备份',()=>assert.equal(scanWorkspace(ws,normalizeConfig({}).hygiene).review.length,1))
 for(const rule of ['*.bak','draft/*.bak','draft/**','*.BAK'])test(rule,()=>assert.equal(scanWorkspace(ws,{draftDirs:['draft'],patterns:['*.bak'],protectedGlobs:[rule]}).protected.length,1))
+test('大小写不同的同一路径仍判为安全',async()=>{const {safeChild}=await import('../lib/safety.js');const target=path.join(ws,'draft','a.bak');assert.equal(safeChild(ws,target),true);assert.equal(safeChild(ws.toUpperCase(),target),process.platform==='win32')})
+test('越界路径判为不安全',async()=>{const {safeChild}=await import('../lib/safety.js');assert.equal(safeChild(ws,path.join(ws,'..','escape.txt')),false)})
