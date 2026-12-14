@@ -47,6 +47,12 @@
 - 入口 `lib/index.js` 从 949 行拆到 206 行（config/safety/actions/tools/tombstone/plans/history/compat/temp-sweep）。
 - 新增 10 个测试文件、约 75 条断言；基线见 `docs/测试基线.md`。
 
+### 验证期修复（合并重载后，2026-12-15）
+
+- **预演渲染输出 `planId`**：`unified_session_purge`（单条/批量）、`unified_cache_clean`、`unified_workspace_hygiene` 的预演结果现在打印 `planId=… (expires …)`。此前只补了参数声明、没补渲染，模型拿不到执行凭据，两段式在真实调用中走不通。
+- **状态诊断自洽**：布局检查成功项不再带 `detail:'not-an-object'`；路由注册成功后 `reason` 清空，不再同时出现 `registered:true` 与 `not attempted`。
+- 真实宿主验证结论见 `docs/验收清单.md`（V5 两段式、V6 计划绑定通过；V1–V4、V7 因无法驱动页面或超出授权未验证）。
+
 ### 破坏性变更（调用方需改）
 
 - 执行必须带 `planId`（先预演）；缺 `planId` 返回 `plan-required`。
