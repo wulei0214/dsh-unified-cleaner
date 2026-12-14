@@ -205,6 +205,18 @@ window.__ModuleLoader__.load({
       const toggleAll = () => {
         setSelected(allSelected ? new Set() : new Set(deletableRows.map((r) => r.sessionId)))
       }
+      // R-16：三种全选语义分开，「全选」永远不是含糊的一句话
+      const visibleRows = showAllRows ? rows : rows.slice(0, ROW_LIMIT)
+      const selectVisible = () => setSelected((prev) => {
+        const next = new Set(prev)
+        for (const r of visibleRows) if (!r.active) next.add(r.sessionId)
+        return next
+      })
+      const selectFiltered = () => setSelected((prev) => {
+        const next = new Set(prev)
+        for (const r of deletableRows) next.add(r.sessionId)
+        return next
+      })
 
       async function doPlan(sessionId) {
         setBusy(true)
@@ -426,8 +438,22 @@ window.__ModuleLoader__.load({
               h(Btn, { onClick: () => setSelected(new Set()), disabled: busy }, '清空选择'),
             )
           : null,
+        // R-16：选择范围显式控制，避免「只看到一部分却全选了全部」
+        h('div', { style: S.row },
+          h(Btn, { onClick: selectVisible, disabled: busy || visibleRows.length === 0 },
+            `全选当前显示（${visibleRows.filter((r) => !r.active).length}）`),
+          h(Btn, { onClick: selectFiltered, disabled: busy || deletableRows.length === 0 },
+            `全选筛选结果（${deletableRows.length}）`),
+          h(Btn, { onClick: () => setSelected(new Set()), disabled: busy || selected.size === 0 }, '清空选择'),
+        ),
         plan && plan.ok !== false
           ? h('div', { style: { marginTop: 8 } },
+              // R-18：预演阶段的阻断项直接展示，别让用户点了确认才被拒
+              (plan.blockers ?? []).length > 0
+                ? h('div', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } },
+                    h('div', null, '执行前检查未通过：'),
+                    (plan.blockers ?? []).map((b, i) => h('div', { key: i }, `· ${b.message ?? b.code}`)))
+                : null,
               plan.batch
                 ? h('div', { style: S.note },
                     `批量预览：将删除 ${plan.results?.length ?? 0} 个会话，` +
@@ -787,6 +813,7 @@ window.__ModuleLoader__.load({
           '⚠ 清空回收站会删除「整个系统回收站」的全部内容——包括你手动删除的其他文件，不只是本插件删的；且不可撤销。'),
         h('div', { style: S.row },
           h(Btn, { onClick: probe, disabled: busy }, busy ? '…' : '查看回收站'),
+          h(Btn, { onClick: () => API.recycleBin({ open: true }).catch(() => {}) }, '打开系统回收站'),
           count == null ? null : h('span', { style: S.note }, `当前 ${count} 项`),
           count > 0 && !showDanger && !confirmEmpty
             ? h(Btn, { onClick: () => setShowDanger(true), disabled: busy }, '高风险操作…')
