@@ -157,7 +157,23 @@ window.__ModuleLoader__.load({
 
       useEffect(() => { load() }, [load])
 
-      const rows = data?.rows ?? []
+      // R-15/R-16：搜索、筛选、排序都只影响当前视图；选择集与视图是两件事，
+      // 所以「全选」必须说清选的是哪一种范围。
+      const [query, setQuery] = useState('')
+      const [sortBy, setSortBy] = useState('size')
+      const [onlyUnowned, setOnlyUnowned] = useState(false)
+      const [onlyCacheOnly, setOnlyCacheOnly] = useState(false)
+      const needle = query.trim().toLowerCase()
+      const rows = (data?.rows ?? [])
+        .filter((r) => !needle || `${r.title ?? ''} ${r.sessionId}`.toLowerCase().includes(needle))
+        .filter((r) => !onlyUnowned || !r.workspaceId)
+        .filter((r) => !onlyCacheOnly || !r.onDisk)
+        .slice()
+        .sort((a, b) => {
+          if (sortBy === 'time') return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))
+          if (sortBy === 'title') return String(a.title ?? a.sessionId).localeCompare(String(b.title ?? b.sessionId), 'zh')
+          return (b.bytes ?? 0) - (a.bytes ?? 0)
+        })
       const deletableRows = rows.filter((r) => !r.active)
       const toggleOne = (sessionId) => {
         setSelected((prev) => {
@@ -168,6 +184,8 @@ window.__ModuleLoader__.load({
         })
       }
       const allSelected = deletableRows.length > 0 && deletableRows.every((r) => selected.has(r.sessionId))
+      const selectedInView = deletableRows.filter((r) => selected.has(r.sessionId)).length
+      const selectedOutsideView = selected.size - selectedInView
       const toggleAll = () => {
         setSelected(allSelected ? new Set() : new Set(deletableRows.map((r) => r.sessionId)))
       }
@@ -202,10 +220,10 @@ window.__ModuleLoader__.load({
               result = `删除失败 ${sessionId}：${failedList.length} 个目录未能删除` +
                 (failReason ? `（${failReason}）` : '') + '，文件仍在磁盘上'
             } else if (failedList.length > 0) {
-              result = `部分删除 ${sessionId}：已删 ${del} 个目录、释放 ${r.humanBytes || bytes(r.freedBytes)}，` +
+              result = `部分删除 ${sessionId}：已移入回收站 ${del} 个目录（${r.humanBytes || bytes(r.freedBytes)}，仍占用磁盘），` +
                 `${failedList.length} 个未能删除` + (failReason ? `（${failReason}）` : '')
             } else {
-              result = `已删除 ${sessionId}，释放 ${r.humanBytes || bytes(r.freedBytes)}（${del} 个目录）`
+              result = `已移入回收站 ${sessionId}（${del} 个目录，${r.humanBytes || bytes(r.freedBytes)}，仍占用磁盘，可从回收站还原）`
             }
           }
           setPlan(null)
@@ -240,7 +258,8 @@ window.__ModuleLoader__.load({
           const skipped = r.skipped?.length ?? 0
           skippedDetail = r.skipped ?? []
           result =
-            `批量删除完成：成功 ${r.deletedSessions ?? 0} 个，失败 ${r.failedSessions ?? 0} 个，跳过 ${skipped} 个，释放 ${r.humanBytes || bytes(r.freedBytes)}`
+            `批量删除完成：成功 ${r.deletedSessions ?? 0} 个，失败 ${r.failedSessions ?? 0} 个，跳过 ${skipped} 个，`
+            + `移入回收站 ${r.humanBytes || bytes(r.freedBytes)}（仍占用磁盘）`
           setPlan(null)
           setSelected(new Set())
         } catch (e) {
@@ -276,6 +295,32 @@ window.__ModuleLoader__.load({
           data && data.truncated
             ? h(Btn, { onClick: () => setLoadAll(true), disabled: busy }, '加载全部')
             : null,
+        ),
+        h('div', { style: S.row },
+          h('input', {
+            value: query,
+            placeholder: '搜索标题或会话 ID',
+            onChange: (e) => setQuery(e.target.value),
+            style: { ...S.note, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)', minWidth: 200 },
+          }),
+          h('select', {
+            value: sortBy,
+            onChange: (e) => setSortBy(e.target.value),
+            style: { ...S.note, padding: '4px 6px', borderRadius: 6 },
+          },
+            h('option', { value: 'size' }, '按大小'),
+            h('option', { value: 'time' }, '按最近使用'),
+            h('option', { value: 'title' }, '按标题'),
+          ),
+          h('label', { style: { ...S.note, display: 'flex', gap: 4, alignItems: 'center' } },
+            h('input', { type: 'checkbox', checked: onlyUnowned, onChange: (e) => setOnlyUnowned(e.target.checked) }),
+            '只看未归属'),
+          h('label', { style: { ...S.note, display: 'flex', gap: 4, alignItems: 'center' } },
+            h('input', { type: 'checkbox', checked: onlyCacheOnly, onChange: (e) => setOnlyCacheOnly(e.target.checked) }),
+            '只看仅缓存'),
+          h('span', { style: S.note }, `当前视图 ${rows.length} 个`),
+        ),
+        h('div', { style: S.row },
           data ? h('span', { style: S.note }, `共 ${data.summary.count} 个 · ${data.summary.humanBytes}`) : null,
           data && data.summary
             ? h('span', { style: S.note },
@@ -296,7 +341,9 @@ window.__ModuleLoader__.load({
                 border: '1px solid var(--dsw-alias-border-subtle, #e5e5e5)',
               },
             },
-              h('span', { style: S.note }, `已选 ${selected.size} 个`),
+              h('span', { style: S.note },
+                `已选 ${selected.size} 个（当前视图内 ${selectedInView} 个`
+                + (selectedOutsideView > 0 ? `，视图外 ${selectedOutsideView} 个` : '') + '）'),
               h(Btn, { onClick: doBatchPlan, disabled: busy }, '批量删除'),
               h(Btn, { onClick: () => setSelected(new Set()), disabled: busy }, '清空选择'),
             )
@@ -308,7 +355,7 @@ window.__ModuleLoader__.load({
                     `批量预览：将删除 ${plan.results?.length ?? 0} 个会话，` +
                     `跳过 ${plan.skipped?.length ?? 0} 个（运行中/非法/重复）`)
                 : h('div', { style: S.note },
-                    `将删除 ${plan.cascade?.length || 0} 个会话目录，释放 ${plan.humanBytes || bytes(plan.freedBytes)}`),
+                    `将删除 ${plan.cascade?.length || 0} 个会话目录，涉及 ${plan.humanBytes || bytes(plan.freedBytes)}（移入回收站后仍占用磁盘）`),
               h('div', { style: S.row },
                 h(Btn, {
                   danger: true,
@@ -338,7 +385,7 @@ window.__ModuleLoader__.load({
                   h('th', { style: S.th }, '状态'),
                   h('th', { style: S.th }, ''),
                 )),
-                h('tbody', null, (showAllRows ? data.rows : data.rows.slice(0, ROW_LIMIT)).map((r) =>
+                h('tbody', null, (showAllRows ? rows : rows.slice(0, ROW_LIMIT)).map((r) =>
                   h('tr', { key: r.sessionId },
                     h('td', { style: S.td },
                       h('input', {
@@ -401,10 +448,10 @@ window.__ModuleLoader__.load({
                   ),
                 )),
               ),
-              !showAllRows && data.rows.length > ROW_LIMIT
+              !showAllRows && rows.length > ROW_LIMIT
                 ? h('div', { style: { ...S.row, justifyContent: 'center' } },
                     h(Btn, { onClick: () => setShowAllRows(true) },
-                      `显示全部 ${data.rows.length} 行（当前仅前 ${ROW_LIMIT} 行）`))
+                      `显示全部 ${rows.length} 行（当前仅前 ${ROW_LIMIT} 行）`))
                 : null,
             )
           : null,
@@ -435,8 +482,15 @@ window.__ModuleLoader__.load({
           const r = await API.cache({ dryRun: false, confirm: true })
           // 用后端按实际删除项累加的 freedBytes，避免把失败项体积也算进释放量
           const freed = r.humanFreedBytes || bytes(r.freedBytes) || '0 B'
-          setMsg(`已清理 ${r.deleted?.length || 0} 项，释放约 ${freed}` +
-            ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
+          // R-11：移入回收站不等于释放磁盘，措辞必须如实
+          const moved = r.deleted?.length || 0
+          const failedCount = r.failed?.length || 0
+          setMsg(
+            moved === 0 && failedCount === 0
+              ? '没有可清理的条目。'
+              : `已移入回收站 ${moved} 项（${freed}，仍占用磁盘，可从回收站还原）`
+                + (failedCount > 0 ? `；${failedCount} 项失败` : ''),
+          )
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally {
           setBusy(false)
@@ -500,8 +554,8 @@ window.__ModuleLoader__.load({
           } else if (r.dryRun !== false) {
             setMsg('当前 hygiene.mode 不是 trash，只盘点不删除。')
           } else {
-            setMsg(`已清理 ${r.deleted?.length || 0} 项，释放 ${r.humanBytes || bytes(r.freedBytes)}` +
-              ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
+            setMsg(`已移入回收站 ${r.deleted?.length || 0} 项（${r.humanBytes || bytes(r.freedBytes)}，仍占用磁盘）`
+              + ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
           }
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally {
@@ -550,6 +604,9 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       // 二次确认：清空的是整个系统回收站（含用户手动删除的无关文件），不可撤销
       const [confirmEmpty, setConfirmEmpty] = useState(false)
+      // R-12：清空整个系统回收站是全局不可逆操作，必须手输确认词才放开
+      const [confirmText, setConfirmText] = useState('')
+      const [showDanger, setShowDanger] = useState(false)
       async function probe() {
         setBusy(true)
         try { const r = await API.recycleBin({}); setCount(r.items) }
@@ -591,10 +648,29 @@ window.__ModuleLoader__.load({
         h('div', { style: S.row },
           h(Btn, { onClick: probe, disabled: busy }, busy ? '…' : '查看回收站'),
           count == null ? null : h('span', { style: S.note }, `当前 ${count} 项`),
-          count > 0 && !confirmEmpty
-            ? h(Btn, { danger: true, onClick: () => setConfirmEmpty(true), disabled: busy }, '清空回收站')
+          count > 0 && !showDanger && !confirmEmpty
+            ? h(Btn, { onClick: () => setShowDanger(true), disabled: busy }, '高风险操作…')
             : null,
         ),
+        showDanger && !confirmEmpty
+          ? h('div', { style: { ...S.row, flexDirection: 'column', alignItems: 'flex-start' } },
+              h('span', { style: S.note }, '清空会永久删除系统回收站的全部内容。确认请输入「清空」：'),
+              h('input', {
+                value: confirmText,
+                placeholder: '清空',
+                onChange: (e) => setConfirmText(e.target.value),
+                style: { ...S.note, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)' },
+              }),
+              h('div', { style: S.row },
+                h(Btn, {
+                  danger: true,
+                  disabled: busy || confirmText.trim() !== '清空',
+                  onClick: () => setConfirmEmpty(true),
+                }, '继续'),
+                h(Btn, { onClick: () => { setShowDanger(false); setConfirmText('') }, disabled: busy }, '取消'),
+              ),
+            )
+            : null,
         confirmEmpty
           ? h('div', { style: S.row },
               h('span', { style: S.note }, `确认清空全部 ${count ?? '?'} 项？此操作不可撤销。`),
@@ -606,10 +682,45 @@ window.__ModuleLoader__.load({
       )
     }
 
+    // R-11：当前模式常驻可见 —— 用户必须随时知道「删除去了哪」「草稿夹会不会真删」。
+    function ModeBanner() {
+      const [meta, setMeta] = useState(null)
+      useEffect(() => {
+        API.status().then(setMeta).catch(() => setMeta(null))
+      }, [])
+      if (!meta) return null
+      const permanent = meta.deletion === 'permanent'
+      const readOnly = meta.layout && meta.layout.ok === false
+      const trashDown = !permanent && meta.trashCapability && meta.trashCapability.mode === 'unavailable'
+      const chips = [
+        permanent ? '⚠ 永久删除（不可撤销）' : '删除进系统回收站（可还原）',
+        meta.hygieneMode === 'trash' ? '草稿夹：可清理' : '草稿夹：只盘点',
+      ]
+      if (readOnly) chips.push('只读模式（DSH 布局未验证）')
+      if (trashDown) chips.push('回收站不可用，已禁止删除')
+      return h('div', { style: { ...S.row, gap: 6 } },
+        chips.map((text, i) => h('span', {
+          key: i,
+          style: {
+            fontSize: 11,
+            padding: '2px 8px',
+            borderRadius: 999,
+            border: '1px solid ' + (permanent || readOnly || trashDown
+              ? 'var(--dsw-alias-border-danger, #d9534f)'
+              : 'var(--dsw-alias-border-subtle, #d0d0d0)'),
+            color: permanent || readOnly || trashDown
+              ? 'var(--dsw-alias-text-danger, #b3261e)'
+              : 'var(--dsw-alias-text-secondary, #666)',
+          },
+        }, text)),
+      )
+    }
+
     function Panel() {
       return h('div', { style: S.wrap },
         h('h2', { style: S.title }, '一体化清理'),
-        h('p', { style: S.desc }, '会话深度清理、磁盘缓存清理、工作区临时文件卫生。删除默认进回收站。'),
+        h('p', { style: S.desc }, '会话深度清理、磁盘缓存清理、工作区临时文件卫生。'),
+        h(ModeBanner),
         h(SessionSection),
         h(CacheSection),
         h(HygieneSection),
