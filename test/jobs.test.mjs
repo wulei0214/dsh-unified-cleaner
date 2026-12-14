@@ -10,7 +10,12 @@ for(const id of ids)fs.mkdirSync(path.join(home,'sessions','p',id),{recursive:tr
 const {apply}=await import('../lib/index.js')
 const jobs=await import('../lib/jobs.js')
 const tools={}
-const ctx={tools:{register:t=>tools[t.name]=t},effect:f=>f(),inject:(_,f)=>f(ctx),get:()=>({workspaceRegistry:{list:()=>[]},sessionPersistence:{list:async()=>ids.map(id=>({header:{id}}))},agents:{get:()=>null}})}
+const services={
+  workspaceRegistry:{list:()=>[]},
+  sessionPersistence:{list:async()=>ids.map(id=>({header:{id}}))},
+  agents:{get:()=>null},
+}
+const ctx={tools:{register:t=>tools[t.name]=t},effect:f=>f(),inject:(_,f)=>f(ctx),get:n=>services[n]}
 apply(ctx,{deletion:'permanent'})
 const purge=tools.unified_session_purge
 async function wait(jobId){for(let i=0;i<300;i+=1){const st=jobs.getJob(jobId);if(st&&st.done)return st;await new Promise(r=>setTimeout(r,10))}throw new Error('job timeout')}
