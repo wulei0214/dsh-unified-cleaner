@@ -616,7 +616,7 @@ window.__ModuleLoader__.load({
       async function empty() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.recycleBin({ confirm: true })
+          const r = await API.recycleBin({ confirm: true, confirmText: '清空' })
           if (r.ok) {
             setMsg(`回收站已清空（${r.items ?? '?'} 项）`)
             setCount(0)
