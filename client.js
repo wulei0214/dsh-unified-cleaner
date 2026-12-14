@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({
         fetch(`/api/unified-cleaner/status?history=1&limit=${limit}`).then((r) => r.json()),
       restore: (opId) =>
         fetch(`/api/unified-cleaner/status?restore=${encodeURIComponent(opId)}`).then((r) => r.json()),
+      overview: () => fetch('/api/unified-cleaner/status?overview=1').then((r) => r.json()),
     }
 
     const S = {
@@ -856,10 +857,45 @@ window.__ModuleLoader__.load({
     }
 
     function Panel() {
+      const [ov, setOv] = useState(null)
+      const [ovBusy, setOvBusy] = useState(false)
+      async function refreshOverview() {
+        setOvBusy(true)
+        try { setOv(await API.overview()) } catch { setOv({ ok: false }) } finally { setOvBusy(false) }
+      }
+      const card = (label, data) => h('div', {
+        key: label,
+        style: {
+          flex: '1 1 140px',
+          border: '1px solid var(--dsw-alias-border-subtle, #e5e5e5)',
+          borderRadius: 8,
+          padding: '8px 10px',
+        },
+      },
+        h('div', { style: S.note }, label),
+        h('div', { style: { fontSize: 16, fontWeight: 600 } },
+          data?.error ? '无法读取' : (data?.count ?? 0) + ' 个'),
+        h('div', { style: S.note }, data?.humanBytes ?? '—'))
       return h('div', { style: S.wrap },
         h('h2', { style: S.title }, '一体化清理'),
         h('p', { style: S.desc }, '会话深度清理、磁盘缓存清理、工作区临时文件卫生。'),
         h(ModeBanner),
+        h('div', { style: S.section },
+          h('div', { style: S.sectionTitle }, '清理概览'),
+          h('div', { style: S.row },
+            h(Btn, { onClick: refreshOverview, disabled: ovBusy }, ovBusy ? '统计中…' : '刷新概览'),
+            ov?.scannedAt
+              ? h('span', { style: S.note }, `统计于 ${ov.scannedAt.slice(11, 16)}`)
+              : h('span', { style: S.note }, '点一下统计各区块可清理的数据量'),
+          ),
+          ov
+            ? h('div', { style: { ...S.row, alignItems: 'stretch' } },
+                card('会话数据', ov.sessions),
+                card('可清缓存', ov.cache),
+                card('草稿文件', ov.drafts),
+              )
+            : null,
+        ),
         h(SessionSection),
         h(CacheSection),
         h(HygieneSection),
