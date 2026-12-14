@@ -58,6 +58,9 @@
 - **放宽 `engines.dsh`**：`>=0.2.2-rc.5 <0.3.0` → `>=0.2.2-rc.5 <0.3.1`。依据是在真实 DSH 0.3.0-rc.1 上重载并实跑通过；上限只到 0.3.1，0.3.0 正式版仍需实测一次，新 minor 出来后重新评估。
 - **文档对齐 `session.requireExplicitConfirm`**：该字段在 0.10.0 起**不生效**，主路径恒要求 `dryRun:false` + `confirm:true` + `planId`。README 与 DETAIL 已改写为「字段保留但恒要求确认」，并写明将来若要恢复语义该改哪一行。新增 `test/confirm-policy.test.mjs` 锁住该行为（4 条，含「设为 false 仍要求 confirm」）。
 
+- **后台任务渲染**：`async:true` 的批量清理返回 `jobId`，渲染器此前会把它当成「没有可删除的目录」；现在输出 `BACKGROUND jobId=…` 并提示轮询地址。
+- **真实宿主 V3/V4/V7 通过**：一次性测试会话上跑通「预演 → 确认 → 回收站还原 → 恢复检查」，同步与后台两条批量路径都写出清理记录。详情见 `docs/验收清单.md`。
+
 ### 破坏性变更（调用方需改）
 
 - 执行必须带 `planId`（先预演）；缺 `planId` 返回 `plan-required`。
