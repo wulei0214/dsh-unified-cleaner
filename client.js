@@ -52,6 +52,11 @@ window.__ModuleLoader__.load({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ cancel: jobId }),
         }).then((r) => r.json()),
+      // R-08：清理记录与恢复检查（共用状态通道）
+      history: (limit = 20) =>
+        fetch(`/api/unified-cleaner/status?history=1&limit=${limit}`).then((r) => r.json()),
+      restore: (opId) =>
+        fetch(`/api/unified-cleaner/status?restore=${encodeURIComponent(opId)}`).then((r) => r.json()),
     }
 
     const S = {
@@ -670,6 +675,68 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 回收站 ----
+    // R-08：清理记录 —— 删了什么、什么时候、能不能恢复
+    function HistorySection() {
+      const [records, setRecords] = useState(null)
+      const [msg, setMsg] = useState('')
+      const [busy, setBusy] = useState(false)
+      async function load() {
+        setBusy(true); setMsg('')
+        try {
+          const r = await API.history(20)
+          setRecords(r.records ?? [])
+        } catch (e) { setMsg('读取记录失败: ' + e.message) } finally { setBusy(false) }
+      }
+      async function check(opId) {
+        setBusy(true); setMsg('')
+        try {
+          const r = await API.restore(opId)
+          const restored = r.restored?.length ?? 0
+          const missing = r.missing?.length ?? 0
+          const manual = r.manual?.length ?? 0
+          setMsg(
+            `恢复检查：已回到原位 ${restored} 项，仍缺失 ${missing} 项`
+            + (manual > 0 ? `；${manual} 条关联信息需人工核对（见提示）` : '')
+            + (missing > 0 ? '。可从系统回收站还原后再检查。' : ''),
+          )
+        } catch (e) { setMsg('恢复检查失败: ' + e.message) } finally { setBusy(false) }
+      }
+      const kindLabel = { session: '会话', cache: '缓存', hygiene: '草稿', recycle: '回收站' }
+      return h('div', { style: S.section },
+        h('div', { style: S.sectionTitle }, '清理记录'),
+        h('div', { style: S.note },
+          '记录只追加、不写文件内容。文件可从系统回收站还原；工作区归属与归档/置顶需按记录人工核对。'),
+        h('div', { style: S.row },
+          h(Btn, { onClick: load, disabled: busy }, busy ? '读取中…' : '读取最近记录'),
+        ),
+        msg ? h('div', { style: S.note }, msg) : null,
+        records
+          ? (records.length === 0
+              ? h('div', { style: S.note }, '还没有清理记录。')
+              : h('div', { style: { maxHeight: 240, overflow: 'auto', marginTop: 8 } },
+                  h('table', { style: S.table },
+                    h('thead', null, h('tr', null,
+                      h('th', { style: S.th }, '时间'),
+                      h('th', { style: S.th }, '类型'),
+                      h('th', { style: S.th }, '条目'),
+                      h('th', { style: S.th }, '结果'),
+                      h('th', { style: S.th }, ''),
+                    )),
+                    h('tbody', null, records.map((r) => h('tr', { key: r.opId },
+                      h('td', { style: S.td }, String(r.at ?? '').replace('T', ' ').slice(0, 19)),
+                      h('td', { style: S.td }, kindLabel[r.kind] ?? r.kind ?? '-'),
+                      h('td', { style: S.td }, `${r.paths?.length ?? 0} 项`),
+                      h('td', { style: S.td },
+                        r.result === 'ok' ? '成功' : r.result === 'partial' ? '部分失败' : (r.result ?? '-')),
+                      h('td', { style: S.td },
+                        h(Btn, { onClick: () => check(r.opId), disabled: busy }, '恢复检查')),
+                    ))),
+                  )))
+          : null,
+      )
+    }
+
+    // ---- 回收站 ----
     function RecycleSection() {
       const [count, setCount] = useState(null)
       const [msg, setMsg] = useState('')
@@ -796,6 +863,7 @@ window.__ModuleLoader__.load({
         h(SessionSection),
         h(CacheSection),
         h(HygieneSection),
+        h(HistorySection),
         h(RecycleSection),
       )
     }
