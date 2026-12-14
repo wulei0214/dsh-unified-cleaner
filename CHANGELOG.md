@@ -53,6 +53,11 @@
 - **状态诊断自洽**：布局检查成功项不再带 `detail:'not-an-object'`；路由注册成功后 `reason` 清空，不再同时出现 `registered:true` 与 `not attempted`。
 - 真实宿主验证结论见 `docs/验收清单.md`（V5 两段式、V6 计划绑定通过；V1–V4、V7 因无法驱动页面或超出授权未验证）。
 
+### 配置与兼容（2026-12-15）
+
+- **放宽 `engines.dsh`**：`>=0.2.2-rc.5 <0.3.0` → `>=0.2.2-rc.5 <0.3.1`。依据是在真实 DSH 0.3.0-rc.1 上重载并实跑通过；上限只到 0.3.1，0.3.0 正式版仍需实测一次，新 minor 出来后重新评估。
+- **文档对齐 `session.requireExplicitConfirm`**：该字段在 0.10.0 起**不生效**，主路径恒要求 `dryRun:false` + `confirm:true` + `planId`。README 与 DETAIL 已改写为「字段保留但恒要求确认」，并写明将来若要恢复语义该改哪一行。新增 `test/confirm-policy.test.mjs` 锁住该行为（4 条，含「设为 false 仍要求 confirm」）。
+
 ### 破坏性变更（调用方需改）
 
 - 执行必须带 `planId`（先预演）；缺 `planId` 返回 `plan-required`。

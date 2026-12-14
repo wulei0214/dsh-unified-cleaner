@@ -84,7 +84,7 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 例外与补充：
 - `unified_empty_recycle_bin` 只认 `confirm: true`，且**默认禁止模型调用**（见下）。
-- 该加固由 `session.requireExplicitConfirm` 控制；设为 `false` 后 `dryRun: false` 即可执行。
+- **`session.requireExplicitConfirm` 目前不生效**：无论它设成什么，主路径都要求 `dryRun:false` + `confirm:true` + `planId` 三件齐备。字段保留是为了将来可恢复语义，详见文末「`requireExplicitConfirm` 为何不生效」。
 - `dryRunByDefault` 依然独立生效：不传 `dryRun` 时任何工具都不会删除。
 
 ### 清空回收站需要用户在场
@@ -196,18 +196,41 @@ test/fixtures/           测试夹具（不依赖真实环境）
 
 ## 配置语义补充
 
-### `requireExplicitConfirm` 与 `dryRunByDefault`
+### `dryRunByDefault`：唯一的「默认不删」开关
 
-两者共同决定「什么情况下真的删」：
+`dryRunByDefault` 仍然有效，语义是「调用方没明确要求执行时，一律只扫描」：
 
-| `dryRunByDefault` | `requireExplicitConfirm` | 调用方传 `dryRun:false` | 调用方再传 `confirm:true` |
-|---|---|---|---|
-| `true`（默认） | `true`（默认） | 仍只扫描 | **执行删除** |
-| `true` | `false` | **执行删除** | 执行删除 |
-| `true`/`false` | 任意 | 不传 `dryRun` → 永不删除 | — |
+| 调用方传了什么 | 结果 |
+|---|---|
+| 什么都不传 | 预演 |
+| 只传 `confirm:true` | 预演（缺 `dryRun:false`） |
+| `dryRun:false` | 预演（缺 `confirm:true` 与 `planId`） |
+| `dryRun:false` + `confirm:true` | 预演（缺 `planId`）→ 返回 `plan-required` |
+| `dryRun:false` + `confirm:true` + 有效 `planId` | **执行** |
 
-`dryRunByDefault` 是「默认只扫描」的兜底保护，任何配置下**不传 `dryRun:false` 都不会删除**。
-`requireExplicitConfirm` 只决定「显式传了 `dryRun:false` 之后，是否还要再传一次 `confirm:true`」。
+### `requireExplicitConfirm` 为何不生效（0.10.0 起）
+
+**结论：这个字段当前只是被解析和回显，不改变任何行为；主路径恒要求「三件齐备」。**
+
+| 你把它设成 | 实际行为 |
+|---|---|
+| `true`（默认） | 需要 `dryRun:false` + `confirm:true` + `planId` |
+| `false` | **完全一样**，仍然需要三件齐备 |
+
+为什么保留这个字段却不实现它：
+
+1. **三件齐备比「两件」更安全**，而清理是破坏性操作，误删不可逆；
+2. 面板与 AI 工具走的都是同一条 `decideExecution` 路径，一旦允许 `false` 生效，就等于在配置里留一个「一句话就能关掉确认」的口子；
+3. 字段保留是为了兼容既有配置文件，不至于因为删字段而让老配置报错。
+
+对照实现：`lib/safety.js` 的 `decideExecution` 在调用时没有传 `requireConfirm`，因此恒为默认的 `true`。`lib/actions.js` 里导出的 `wantsExecute` 保留了旧语义，但**主路径已不再调用它**，只有测试引用。
+
+如果将来要让它重新生效，需要改的只有一处：在 `lib/actions.js` 的三个动作里把
+`decideExecution({ args })` 改成
+`decideExecution({ args, requireConfirm: resolved.session.requireExplicitConfirm })`，
+同时补一条「设为 false 时两件即可执行」的测试。**在此之前，请按「恒要求三件」来写调用方。**
+
+锁定这一行为的测试：`test/confirm-policy.test.mjs`（4 条，含「设为 false 仍要求 confirm」）。
 
 ### `maxCascadeDepth` 的层数口径
 
