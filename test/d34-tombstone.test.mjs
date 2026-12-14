@@ -60,11 +60,19 @@ const beforeList = await ctx._tools.get('unified_session_list').execute({})
 expect((beforeList.rows ?? []).some((x) => x.sessionId === CACHE_ONLY),
   'D3: cache-only session listed before cleanup')
 
-// 执行清理（dryRun=false + confirm=true，走真实 plugin 动作）
+// R-09：先预演拿计划编号，再带 planId 执行（执行只认计划内目录）
+const preview = await ctx._tools.get('unified_session_purge').execute({
+  sessionId: CACHE_ONLY,
+  dryRun: false,
+})
+expect(typeof preview.planId === 'string', 'D3: preview issues a plan id')
+
+// 执行清理（dryRun=false + confirm=true + planId，走真实 plugin 动作）
 const purgeRes = await ctx._tools.get('unified_session_purge').execute({
   sessionId: CACHE_ONLY,
   dryRun: false,
   confirm: true,
+  planId: preview.planId,
 })
 expect(purgeRes.ok === true, 'D3: cache-only purge ok')
 expect(purgeRes.existed === false, 'D3: marked existed=false (no directory deleted)')

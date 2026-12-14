@@ -131,10 +131,12 @@ fs.writeFileSync(path.join(realDeep, 'note.txt'), `session id: ${needle}`)
 
 const p3Ctx = makeCtx([{ header: { id: needle } }])
 plugin2.apply(p3Ctx, { deletion: 'permanent', session: { sweepTempOutputs: true } })
+const p3Plan = await p3Ctx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes = await p3Ctx._tools.get('unified_session_purge').execute({
   sessionId: needle,
   dryRun: false,
   confirm: true,
+  planId: p3Plan.planId,
 })
 expect(purgeRes.ok === true, 'P-3: purge ok')
 expect(purgeRes.tempSweep.some((p) => p.includes(realDir)),
@@ -152,10 +154,12 @@ fs.writeSync(fd, Buffer.alloc(10 * 1024 * 1024), 0, 10 * 1024 * 1024, 4 * 1024 *
 fs.closeSync(fd)
 const p3bCtx = makeCtx([{ header: { id: needle } }])
 plugin2.apply(p3bCtx, { deletion: 'permanent', session: { sweepTempOutputs: true } })
+const p3bPlan = await p3bCtx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes2 = await p3bCtx._tools.get('unified_session_purge').execute({
   sessionId: needle,
   dryRun: false,
   confirm: true,
+  planId: p3bPlan.planId,
 })
 expect(purgeRes2.tempSweep.some((p) => p.includes(bigDir)),
   'P-3: large file with match in head is attributed')

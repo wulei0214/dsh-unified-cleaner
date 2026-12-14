@@ -18,3 +18,4 @@ test('父子重叠计划只计一次',async()=>{const p=await purgeSessions([a,b
 test('快照异常拒绝',async()=>{const p=await purgeSession(a,{...deps,listSnapshots:async()=>{throw Error('unavailable')}},opts);assert.equal(p.error,'unknown-existence')})
 test('活跃状态不可用拒绝',async()=>{const p=await purgeSession(a,{...deps,isActive:()=> 'unknown'},opts);assert.equal(p.ok,false)})
 test('成功与失败严格隔离',async()=>{calls.length=0;const r=await purgeSessions([a,b],{...deps,trashPaths:()=>{fs.renameSync(dir(a),path.join(home,'moved'));return {deleted:[dir(a)],failed:[{path:dir(b),error:'locked'}]}}},opts);assert.equal(r.movedBytes,3);assert.deepEqual(calls,[a,a,a,a,a])})
+test('计划外目录不删',async()=>{fs.mkdirSync(dir(c),{recursive:true});fs.writeFileSync(path.join(dir(c),'x'),'x');const r=await purgeSession(c,{...deps,trashPaths:()=>({deleted:[],failed:[]})},{...opts,allowedPaths:new Set()});assert.equal(r.nothingToDo,true);assert.ok(fs.existsSync(dir(c)))})
