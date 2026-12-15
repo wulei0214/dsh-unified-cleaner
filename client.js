@@ -138,6 +138,50 @@ window.__ModuleLoader__.load({
     // ---- 会话清理 ----
     // 行数上限：628 行表格在低端机上渲染 + diff 都重，先渲染前 80 行，点「展开」再看全部
     const ROW_LIMIT = 80
+    function confirmPayload(plan, input) {
+      if (!plan?.planId || plan.ok === false || plan.blockers?.length || plan.dryRun === false || plan.mode === 'report') throw Error('检查未通过，请重新预演')
+      if (plan.planExpiresAt && !(Date.parse(plan.planExpiresAt)>Date.now())) throw Error('计划已过期，请重新预演')
+      return {...input,dryRun:false,confirm:true,planId:plan.planId}
+    }
+
+    function describeResult(r) {
+      if (!r || r.ok===false || r.dryRun) return `未执行：${r?.hint || r?.error || r?.reason || '请重新预演'}`
+      const mode=r.deletion==='permanent'?'已永久删除（不可恢复）':'已移入回收站（仍占用磁盘）'
+      const errors=[...(r.failed??[]),...(r.tempSweepErrors??[]),...(r.registryErrors??[])]
+      const skipped=(r.skipped?.length??0)+(r.missingFromScan?.length??0)+(r.skippedByPlan?.length??0)
+      const reason=errors.map(f=>f.error).filter(Boolean).slice(0,3).join('；')
+      return [r.cancelled?'已停止后续处理':'',`${mode} ${r.deletedSessions??r.deleted?.length??0} 项 · ${r.humanFreedBytes??r.humanBytes??'0 B'}`,
+        `失败 ${r.failedSessions??errors.length} · 跳过 ${skipped}`,reason,...(r.warnings??[])].filter(Boolean).join('；')
+    }
+
+    function filterSessions(source,{needle='',workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy}) {
+      const time=value=>typeof value==='number'?value:Date.parse(value)||0
+      const since=days?Date.now()-Number(days)*86400000:0
+      return source.filter(r=>(!needle || `${r.title??''} ${r.sessionId}`.toLowerCase().includes(needle)) &&
+        (!workspace || r.workspaceId===workspace) && (!onlyUnowned || !r.workspaceId) && (!onlyCacheOnly || !r.onDisk) &&
+        (!minMiB || r.bytes>=Number(minMiB)*1048576) && (!since || time(r.updatedAt)>=since))
+        .sort((a,b)=>{
+          if(sortBy==='time') return time(b.updatedAt)-time(a.updatedAt)
+          if(sortBy==='archive') return time(b.archivedAt)-time(a.archivedAt)
+          if(sortBy==='title') return (a.title||a.sessionId).localeCompare(b.title||b.sessionId,'zh')
+          return (b.bytes??0)-(a.bytes??0)
+        })
+    }
+
+    function modeText(plan) {
+      return plan?.deletion==='permanent'?'永久删除，不可撤销':'移入系统回收站，关联信息需另行核对'
+    }
+
+    function Checks({report}) {
+      if (!report) return null
+      const problems=(report.blockers??[]).map(b=>b.message||b.code)
+      if(report.ok===false) problems.push(report.hint||report.error)
+      return h('div',{role:'status',style:S.note},
+        problems.length?`执行前检查未通过：${problems.join('；')}`:null,
+        report.mode==='report'?'当前为只盘点模式，不会删除文件。':null,
+        report.related?.length?h('details',null,h('summary',null,`还涉及 ${report.related.length} 个关联路径`),h('pre',{style:S.pre},report.related.join('\n'))):null)
+    }
+
     function SessionSection() {
       const [onlyArchived, setOnlyArchived] = useState(true)
       const [data, setData] = useState(null)
@@ -157,6 +201,8 @@ window.__ModuleLoader__.load({
         try {
           // 加载全部时把 limit 放大（100000 远大于任何真实会话数）
           const d = await API.sessions(onlyArchived, loadAll ? 100000 : 300)
+          if(d.ok===false || d.summary?.snapshotsUnavailable) throw Error(d.hint||'会话服务不可用')
+          setPlan(null)
           setData(d)
           // 载入后清掉已不存在于当前视图的勾选
           setSelected((prev) => {
@@ -179,17 +225,17 @@ window.__ModuleLoader__.load({
       const [sortBy, setSortBy] = useState('size')
       const [onlyUnowned, setOnlyUnowned] = useState(false)
       const [onlyCacheOnly, setOnlyCacheOnly] = useState(false)
-      const needle = query.trim().toLowerCase()
-      const rows = (data?.rows ?? [])
-        .filter((r) => !needle || `${r.title ?? ''} ${r.sessionId}`.toLowerCase().includes(needle))
-        .filter((r) => !onlyUnowned || !r.workspaceId)
-        .filter((r) => !onlyCacheOnly || !r.onDisk)
-        .slice()
-        .sort((a, b) => {
-          if (sortBy === 'time') return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''))
-          if (sortBy === 'title') return String(a.title ?? a.sessionId).localeCompare(String(b.title ?? b.sessionId), 'zh')
-          return (b.bytes ?? 0) - (a.bytes ?? 0)
-        })
+      const [needle,setNeedle]=useState('')
+      const [workspace,setWorkspace]=useState('')
+      const [days,setDays]=useState('')
+      const [minMiB,setMinMiB]=useState('')
+      useEffect(()=>{
+        const timer=setTimeout(()=>setNeedle(query.trim().toLowerCase()),200)
+        return ()=>clearTimeout(timer)
+      },[query])
+      useEffect(()=>{setPlan(null)},[query,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,selected])
+      const loaded=data?.rows??[]
+      const rows=React.useMemo(()=>filterSessions(loaded,{needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy}),[data,needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy])
       const deletableRows = rows.filter((r) => !r.active)
       const toggleOne = (sessionId) => {
         setSelected((prev) => {
@@ -200,23 +246,17 @@ window.__ModuleLoader__.load({
         })
       }
       const allSelected = deletableRows.length > 0 && deletableRows.every((r) => selected.has(r.sessionId))
-      const selectedInView = deletableRows.filter((r) => selected.has(r.sessionId)).length
+      const selectedInView = (showAllRows?rows:rows.slice(0,ROW_LIMIT)).filter((r) => selected.has(r.sessionId)).length
       const selectedOutsideView = selected.size - selectedInView
       const toggleAll = () => {
         setSelected(allSelected ? new Set() : new Set(deletableRows.map((r) => r.sessionId)))
       }
       // R-16：三种全选语义分开，「全选」永远不是含糊的一句话
       const visibleRows = showAllRows ? rows : rows.slice(0, ROW_LIMIT)
-      const selectVisible = () => setSelected((prev) => {
-        const next = new Set(prev)
-        for (const r of visibleRows) if (!r.active) next.add(r.sessionId)
-        return next
-      })
-      const selectFiltered = () => setSelected((prev) => {
-        const next = new Set(prev)
-        for (const r of deletableRows) next.add(r.sessionId)
-        return next
-      })
+      const selectScope = scope => setSelected(new Set(scope.filter(r=>!r.active).map(r=>r.sessionId)))
+      const selectVisible = () => selectScope(visibleRows)
+      const selectFiltered = () => selectScope(deletableRows)
+      const selectLoaded = () => selectScope(loaded)
 
       async function doPlan(sessionId) {
         setBusy(true)
@@ -233,27 +273,8 @@ window.__ModuleLoader__.load({
         setMsg('')
         let result = ''
         try {
-          const r = await API.purge({ sessionId, dryRun: false, confirm: true })
-          // D2：purgeSession 无论成败都回 ok:true，必须按 deleted/failed 区分，
-          // 否则删除失败时面板会显示「已删除 … 释放 0 B（0 个目录）」，误导用户。
-          if (r.ok === false) {
-            result = `拒绝: ${r.error}`
-          } else {
-            const del = r.deleted?.length || 0
-            const failedList = r.failed || []
-            const failReason = failedList.map((f) => f.error).filter(Boolean).slice(0, 2).join('；')
-            if (del === 0 && failedList.length === 0) {
-              result = `${sessionId}：没有可删除的目录（目标不存在或仅剩缓存）`
-            } else if (del === 0) {
-              result = `删除失败 ${sessionId}：${failedList.length} 个目录未能删除` +
-                (failReason ? `（${failReason}）` : '') + '，文件仍在磁盘上'
-            } else if (failedList.length > 0) {
-              result = `部分删除 ${sessionId}：已移入回收站 ${del} 个目录（${r.humanBytes || bytes(r.freedBytes)}，仍占用磁盘），` +
-                `${failedList.length} 个未能删除` + (failReason ? `（${failReason}）` : '')
-            } else {
-              result = `已移入回收站 ${sessionId}（${del} 个目录，${r.humanBytes || bytes(r.freedBytes)}，仍占用磁盘，可从回收站还原）`
-            }
-          }
+          const r = await API.purge(confirmPayload(plan,{sessionId}))
+          result = describeResult(r)
           setPlan(null)
         } catch (e) {
           result = '删除失败: ' + e.message
@@ -271,7 +292,7 @@ window.__ModuleLoader__.load({
         setMsg('')
         try {
           const r = await API.purge({ sessionIds: batchIds, dryRun: true })
-          setPlan({ ...r, batch: true })
+          setPlan({ ...r, batch: true, batchIds })
         } catch (e) {
           setMsg('批量预览失败: ' + e.message)
         } finally { setBusy(false) }
@@ -283,13 +304,7 @@ window.__ModuleLoader__.load({
         let skippedDetail = []
         try {
           // R-13/R-17：批量转后台执行，面板轮询进度并可请求停止
-          const started = await API.purge({
-            sessionIds: batchIds,
-            dryRun: false,
-            confirm: true,
-            planId: plan?.planId,
-            async: true,
-          })
+          const started = await API.purge(confirmPayload(plan,{sessionIds:plan.batchIds, async: true}))
           if (started.ok === false) {
             result = `批量删除被拒绝：${started.error}${started.hint ? `（${started.hint}）` : ''}`
             setBusy(false)
@@ -302,6 +317,7 @@ window.__ModuleLoader__.load({
             setJob({ jobId: started.jobId, processed: 0, total: batchIds.length, phase: 'start' })
             for (;;) {
               const st = await API.job(started.jobId)
+              if(st.ok===false || st.state==='error') throw Error(st.error||'后台任务异常，请查看记录')
               setJob({
                 jobId: started.jobId,
                 processed: st.progress?.processed ?? 0,
@@ -316,10 +332,7 @@ window.__ModuleLoader__.load({
           const r = final?.result ?? started
           const skipped = r.skipped?.length ?? 0
           skippedDetail = r.skipped ?? []
-          result =
-            `批量删除完成：成功 ${r.deletedSessions ?? 0} 个，失败 ${r.failedSessions ?? 0} 个，跳过 ${skipped} 个，`
-            + `移入回收站 ${r.humanBytes || bytes(r.freedBytes)}（仍占用磁盘）`
-            + (r.cancelled ? '（已按请求停止后续处理）' : '')
+          result = describeResult(r)
           setPlan(null)
           setSelected(new Set())
         } catch (e) {
@@ -357,19 +370,25 @@ window.__ModuleLoader__.load({
             : null,
         ),
         h('div', { style: S.row },
+          h('select',{'aria-label':'工作区',value:workspace,onChange:e=>setWorkspace(e.target.value)},
+            h('option',{value:''},'所有工作区'),
+            [...new Map(loaded.filter(r=>r.workspaceId).map(r=>[r.workspaceId,r.workspaceTitle||r.workspaceId]))].map(([id,label])=>h('option',{key:id,value:id},label))),
+          h('label',{style:S.note},'最近天数 ',h('input',{type:'number',min:1,value:days,onChange:e=>setDays(e.target.value),style:{width:68}})),
+          h('label',{style:S.note},'至少 MiB ',h('input',{type:'number',min:0,step:'any',value:minMiB,onChange:e=>setMinMiB(e.target.value),style:{width:68}})),
           h('input', {
-            value: query,
+            'aria-label':'搜索标题或会话 ID', value: query,
             placeholder: '搜索标题或会话 ID',
             onChange: (e) => setQuery(e.target.value),
             style: { ...S.note, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)', minWidth: 200 },
           }),
           h('select', {
-            value: sortBy,
+            'aria-label':'排序方式', value: sortBy,
             onChange: (e) => setSortBy(e.target.value),
             style: { ...S.note, padding: '4px 6px', borderRadius: 6 },
           },
             h('option', { value: 'size' }, '按大小'),
             h('option', { value: 'time' }, '按最近使用'),
+            h('option', { value: 'archive' }, '按归档时间'),
             h('option', { value: 'title' }, '按标题'),
           ),
           h('label', { style: { ...S.note, display: 'flex', gap: 4, alignItems: 'center' } },
@@ -442,29 +461,27 @@ window.__ModuleLoader__.load({
         h('div', { style: S.row },
           h(Btn, { onClick: selectVisible, disabled: busy || visibleRows.length === 0 },
             `全选当前显示（${visibleRows.filter((r) => !r.active).length}）`),
+          h(Btn, { onClick: selectLoaded, disabled: busy || !loaded.length }, '全选所有已加载（'+loaded.filter(r=>!r.active).length+'）'),
           h(Btn, { onClick: selectFiltered, disabled: busy || deletableRows.length === 0 },
             `全选筛选结果（${deletableRows.length}）`),
           h(Btn, { onClick: () => setSelected(new Set()), disabled: busy || selected.size === 0 }, '清空选择'),
         ),
+        data && !rows.length ? h('div',{role:'status',style:S.note},'没有符合条件的会话') : null,
+        h(Checks,{report:plan}),
         plan && plan.ok !== false
           ? h('div', { style: { marginTop: 8 } },
-              // R-18：预演阶段的阻断项直接展示，别让用户点了确认才被拒
-              (plan.blockers ?? []).length > 0
-                ? h('div', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } },
-                    h('div', null, '执行前检查未通过：'),
-                    (plan.blockers ?? []).map((b, i) => h('div', { key: i }, `· ${b.message ?? b.code}`)))
-                : null,
+              h('div',{style:S.note},modeText(plan),plan.batch?' · 当前显示之外已选 '+selectedOutsideView+' 项':''),
               plan.batch
                 ? h('div', { style: S.note },
                     `批量预览：将删除 ${plan.results?.length ?? 0} 个会话，` +
                     `跳过 ${plan.skipped?.length ?? 0} 个（运行中/非法/重复）`)
                 : h('div', { style: S.note },
-                    `将删除 ${plan.cascade?.length || 0} 个会话目录，涉及 ${plan.humanBytes || bytes(plan.freedBytes)}（移入回收站后仍占用磁盘）`),
+                    `将删除 ${plan.cascade?.length || 0} 个会话，涉及 ${plan.humanBytes || bytes(plan.freedBytes)}`),
               h('div', { style: S.row },
                 h(Btn, {
                   danger: true,
                   onClick: () => (plan.batch ? doBatchDelete() : doDelete(plan.sessionId)),
-                  disabled: busy,
+                  disabled: busy || !plan.planId || !!plan.blockers?.length || plan.absent || (plan.batch && !plan.results?.length),
                 }, plan.batch ? `确认删除 ${plan.results?.length ?? 0} 个` : '确认删除'),
                 h(Btn, { onClick: () => setPlan(null), disabled: busy }, '取消'),
               ),
@@ -582,19 +599,8 @@ window.__ModuleLoader__.load({
       async function clean() {
         setBusy(true); setMsg('')
         try {
-          // S2：后端现在要求 dryRun:false + confirm:true 才真正删除
-          const r = await API.cache({ dryRun: false, confirm: true })
-          // 用后端按实际删除项累加的 freedBytes，避免把失败项体积也算进释放量
-          const freed = r.humanFreedBytes || bytes(r.freedBytes) || '0 B'
-          // R-11：移入回收站不等于释放磁盘，措辞必须如实
-          const moved = r.deleted?.length || 0
-          const failedCount = r.failed?.length || 0
-          setMsg(
-            moved === 0 && failedCount === 0
-              ? '没有可清理的条目。'
-              : `已移入回收站 ${moved} 项（${freed}，仍占用磁盘，可从回收站还原）`
-                + (failedCount > 0 ? `；${failedCount} 项失败` : ''),
-          )
+          const r = await API.cache(confirmPayload(report,{}))
+          setMsg(describeResult(r))
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally {
           setBusy(false)
@@ -606,7 +612,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.note }, '请求图片缓存、孤儿投影缓存行、过期 DSH 临时目录。'),
         h('div', { style: S.row },
           h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描'),
-          report && report.summary?.items > 0 && !confirmClean
+          report?.planId && !report.blockers?.length && report.summary?.items > 0 && !confirmClean
             ? h(Btn, {
                 danger: true,
                 onClick: () => setConfirmClean(true),
@@ -614,10 +620,11 @@ window.__ModuleLoader__.load({
               }, `清理 ${report.summary.items} 项 · ${report.summary.humanBytes}`)
             : null,
         ),
-        confirmClean
+        h(Checks,{report}),
+        confirmClean && report?.planId && !report.blockers?.length
           ? h('div', { style: S.row },
               h('span', { style: S.note },
-                `确认清理 ${report?.summary?.items ?? '?'} 项缓存（约 ${report?.summary?.humanBytes ?? '0 B'}）？删除进回收站，可还原。`),
+                `确认清理 ${report?.summary?.items ?? '?'} 项缓存（约 ${report?.summary?.humanBytes ?? '0 B'}）？${modeText(report)}。`),
               h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
               h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
             )
@@ -652,15 +659,8 @@ window.__ModuleLoader__.load({
       async function clean() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.hygiene({ dryRun: false, confirm: true, planId: report.planId })
-          if (r.ok === false) {
-            setMsg(`清理被拒绝：${r.hint || r.error}`)
-          } else if (r.dryRun !== false) {
-            setMsg('当前 hygiene.mode 不是 trash，只盘点不删除。')
-          } else {
-            setMsg(`已移入回收站 ${r.deleted?.length || 0} 项（${r.humanBytes || bytes(r.freedBytes)}，仍占用磁盘）`
-              + ((r.failed?.length || 0) > 0 ? `（${r.failed.length} 项失败）` : ''))
-          }
+          const r = await API.hygiene(confirmPayload(report,{}))
+          setMsg(describeResult(r))
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally {
           setBusy(false)
@@ -673,15 +673,16 @@ window.__ModuleLoader__.load({
         h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认只盘点。'),
         h('div', { style: S.row },
           h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区'),
-          report?.mode === 'trash' && totalDeletable > 0 && report?.dryRun === true && !confirmClean
+          report?.planId && !report.blockers?.length && report.mode === 'trash' && totalDeletable > 0 && report?.dryRun === true && !confirmClean
             ? h(Btn, { danger: true, onClick: () => setConfirmClean(true), disabled: busy },
                 `清理 ${totalDeletable} 项 · ${report.summary.humanBytes}`)
             : null,
         ),
-        confirmClean
+        h(Checks,{report}),
+        confirmClean && report?.planId && !report.blockers?.length
           ? h('div', { style: S.row },
               h('span', { style: S.note },
-                `确认清理 ${totalDeletable} 项草稿临文件？删除进回收站，可还原。`),
+                `确认清理 ${totalDeletable} 项草稿临文件？${modeText(report)}。`),
               h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
               h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
             )
@@ -704,6 +705,18 @@ window.__ModuleLoader__.load({
     // ---- 回收站 ----
     // R-08：清理记录 —— 删了什么、什么时候、能不能恢复
     function HistorySection() {
+      const [details,setDetails]=useState([])
+      const [retry,setRetry]=useState(null)
+      async function retryFailed(record,execute=false) {
+        setBusy(true);setMsg('')
+        try {
+          const method=record.kind==='session'?API.purge:record.kind==='cache'?API.cache:API.hygiene
+          const input=record.kind==='session'?{sessionIds:record.failedIds}:{retryOpId:record.opId}
+          const result=await method(execute?confirmPayload(retry,input):{...input,dryRun:true})
+          if(execute || result.ok===false){setRetry(null);setMsg(describeResult(result))}
+          else setRetry({...result,record})
+        } catch(e){setMsg(e.message);setRetry(null)} finally{setBusy(false)}
+      }
       const [records, setRecords] = useState(null)
       const [msg, setMsg] = useState('')
       const [busy, setBusy] = useState(false)
@@ -718,6 +731,7 @@ window.__ModuleLoader__.load({
         setBusy(true); setMsg('')
         try {
           const r = await API.restore(opId)
+          setDetails([...r.restored.map(p=>'已存在：'+p),...r.missing.map(p=>'缺失：'+p),...r.manual])
           const restored = r.restored?.length ?? 0
           const missing = r.missing?.length ?? 0
           const manual = r.manual?.length ?? 0
@@ -737,6 +751,10 @@ window.__ModuleLoader__.load({
           h(Btn, { onClick: load, disabled: busy }, busy ? '读取中…' : '读取最近记录'),
         ),
         msg ? h('div', { style: S.note }, msg) : null,
+        details.length?h('pre',{style:S.pre},details.join('\n')):null,
+        retry?h('div',{style:S.row},h(Checks,{report:retry}),modeText(retry),
+          h(Btn,{danger:true,disabled:busy||!!retry.blockers?.length||!(retry.candidateCount||retry.results?.length)||retry.mode==='report',onClick:()=>retryFailed(retry.record,true)},'确认重试 '+(retry.candidateCount??retry.results?.length??0)+' 项'),
+          h(Btn,{onClick:()=>setRetry(null)},'取消')):null,
         records
           ? (records.length === 0
               ? h('div', { style: S.note }, '还没有清理记录。')
@@ -756,6 +774,8 @@ window.__ModuleLoader__.load({
                       h('td', { style: S.td },
                         r.result === 'ok' ? '成功' : r.result === 'partial' ? '部分失败' : (r.result ?? '-')),
                       h('td', { style: S.td },
+                        h(Btn,{onClick:()=>setDetails([r.opId,r.mode==='permanent'?'永久删除':'移入回收站',bytes(r.bytes),...r.paths,...(r.failedPaths??[]),...(r.failedIds??[]),...(r.workspaceSnapshot??[]).map(x=>JSON.stringify(x))])},'详情'),
+                        (r.failedIds?.length||r.failedPaths?.length)?h(Btn,{disabled:busy,onClick:()=>retryFailed(r)},'预演失败项'):null,
                         h(Btn, { onClick: () => check(r.opId), disabled: busy }, '恢复检查')),
                     ))),
                   )))
@@ -793,13 +813,13 @@ window.__ModuleLoader__.load({
           setMsg('清空失败: ' + e.message)
         } finally {
           setBusy(false)
-          setConfirmEmpty(false)
+          setConfirmEmpty(false);setShowDanger(false);setConfirmText('')
         }
       }
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '回收站'),
         h('div', { style: S.note },
-          '本插件删除的会话与缓存都进了系统回收站。'),
+          '仅回收站模式下成功移动的文件可在这里查找。'),
         h('div', {
           style: {
             ...S.note,
@@ -813,7 +833,7 @@ window.__ModuleLoader__.load({
           '⚠ 清空回收站会删除「整个系统回收站」的全部内容——包括你手动删除的其他文件，不只是本插件删的；且不可撤销。'),
         h('div', { style: S.row },
           h(Btn, { onClick: probe, disabled: busy }, busy ? '…' : '查看回收站'),
-          h(Btn, { onClick: () => API.recycleBin({ open: true }).catch(() => {}) }, '打开系统回收站'),
+          h(Btn, { onClick: () => API.recycleBin({ open: true }).then(r=>setMsg(r.ok?'已请求打开回收站':r.error)).catch(e=>setMsg(e.message)) }, '打开系统回收站'),
           count == null ? null : h('span', { style: S.note }, `当前 ${count} 项`),
           count > 0 && !showDanger && !confirmEmpty
             ? h(Btn, { onClick: () => setShowDanger(true), disabled: busy }, '高风险操作…')
@@ -901,7 +921,7 @@ window.__ModuleLoader__.load({
       },
         h('div', { style: S.note }, label),
         h('div', { style: { fontSize: 16, fontWeight: 600 } },
-          data?.error ? '无法读取' : (data?.count ?? 0) + ' 个'),
+          !data || data.error ? '无法读取' : data.count + ' 个'),
         h('div', { style: S.note }, data?.humanBytes ?? '—'))
       return h('div', { style: S.wrap },
         h('h2', { style: S.title }, '一体化清理'),
@@ -912,7 +932,7 @@ window.__ModuleLoader__.load({
           h('div', { style: S.row },
             h(Btn, { onClick: refreshOverview, disabled: ovBusy }, ovBusy ? '统计中…' : '刷新概览'),
             ov?.scannedAt
-              ? h('span', { style: S.note }, `统计于 ${ov.scannedAt.slice(11, 16)}`)
+              ? h('span', { style: S.note }, `统计于 ${new Date(ov.scannedAt).toLocaleTimeString()}`)
               : h('span', { style: S.note }, '点一下统计各区块可清理的数据量'),
           ),
           ov
@@ -920,6 +940,7 @@ window.__ModuleLoader__.load({
                 card('会话数据', ov.sessions),
                 card('可清缓存', ov.cache),
                 card('草稿文件', ov.drafts),
+                card('系统回收站', ov.recycle),
               )
             : null,
         ),
