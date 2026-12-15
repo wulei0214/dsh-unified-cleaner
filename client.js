@@ -19,6 +19,12 @@ window.__ModuleLoader__.load({
 // 的「加载全部」）。后端返回 truncated 字段，面板据此提示。
       sessions: (onlyArchived, limit = 300) =>
         fetch(`/api/unified-cleaner/sessions?onlyArchived=${onlyArchived ? 1 : 0}&limit=${limit}`).then((r) => r.json()),
+      preview: (kind, body) =>
+        fetch(`/api/unified-cleaner/${kind}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }).then((r) => r.json()),
       purge: (payload) =>
         fetch('/api/unified-cleaner/session/purge', {
           method: 'POST',
@@ -58,6 +64,13 @@ window.__ModuleLoader__.load({
       restore: (opId) =>
         fetch(`/api/unified-cleaner/status?restore=${encodeURIComponent(opId)}`).then((r) => r.json()),
       overview: () => fetch('/api/unified-cleaner/status?overview=1').then((r) => r.json()),
+      mode: (payload) =>
+        fetch('/api/unified-cleaner/mode', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).then((r) => r.json()),
+      lastPreview: () => fetch('/api/unified-cleaner/status?preview=last').then((r) => r.json()),
     }
 
     const S = {
@@ -136,7 +149,12 @@ window.__ModuleLoader__.load({
     }
 
     // ---- 会话清理 ----
-    // 行数上限：628 行表格在低端机上渲染 + diff 都重，先渲染前 80 行，点「展开」再看全部
+    // R-15/R-16：搜索、筛选、排序都只影响当前视图；选择集与视图是两件事，
+    // 所以「全选」必须说清选的是哪一种范围。
+    // P2-4：摘要类会话筛选预设（纯前端；未来加模式只改数组）
+    const SESSION_PRESETS = [
+      { id: 'note-taker', label: '摘要类', prefixes: ['You are a third-person note-taker.'] },
+    ]
     const ROW_LIMIT = 80
     function confirmPayload(plan, input) {
       if (!plan?.planId || plan.ok === false || plan.blockers?.length || plan.dryRun === false || plan.mode === 'report') throw Error('检查未通过，请重新预演')
@@ -146,6 +164,11 @@ window.__ModuleLoader__.load({
 
     function describeResult(r) {
       if (!r || r.ok===false || r.dryRun) return `未执行：${r?.hint || r?.error || r?.reason || '请重新预演'}`
+      // P0-b：仅缓存会话（磁盘本无目录）但确实清掉了投影缓存/工作区记账时，
+      // 不能再显示「0 项 · 0 B」的回收站文案，否则用户会以为没有执行。
+      if (r.existed===false && ((r.projRows??0)>0 || (r.wsRefs??0)>0)) {
+        return `已清理关联缓存（磁盘本无目录）projRows=${r.projRows??0} · wsRefs=${r.wsRefs??0}`
+      }
       const mode=r.deletion==='permanent'?'已永久删除（不可恢复）':'已移入回收站（仍占用磁盘）'
       const errors=[...(r.failed??[]),...(r.tempSweepErrors??[]),...(r.registryErrors??[])]
       const skipped=(r.skipped?.length??0)+(r.missingFromScan?.length??0)+(r.skippedByPlan?.length??0)
@@ -154,10 +177,13 @@ window.__ModuleLoader__.load({
         `失败 ${r.failedSessions??errors.length} · 跳过 ${skipped}`,reason,...(r.warnings??[])].filter(Boolean).join('；')
     }
 
-    function filterSessions(source,{needle='',workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy}) {
+    function filterSessions(source,{needle='',workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,preset}) {
       const time=value=>typeof value==='number'?value:Date.parse(value)||0
       const since=days?Date.now()-Number(days)*86400000:0
+      const presetDef=preset?(typeof preset==='string'?SESSION_PRESETS.find(p=>p.id===preset):preset):null
+      const presetPrefixes=presetDef?.prefixes?.map(p=>p.toLowerCase())??null
       return source.filter(r=>(!needle || `${r.title??''} ${r.sessionId}`.toLowerCase().includes(needle)) &&
+        (!presetPrefixes || presetPrefixes.some(p=>String(r.title??'').toLowerCase().startsWith(p))) &&
         (!workspace || r.workspaceId===workspace) && (!onlyUnowned || !r.workspaceId) && (!onlyCacheOnly || !r.onDisk) &&
         (!minMiB || r.bytes>=Number(minMiB)*1048576) && (!since || time(r.updatedAt)>=since))
         .sort((a,b)=>{
@@ -194,6 +220,11 @@ window.__ModuleLoader__.load({
       // D6：后端默认只回 300 行。这里记录是否已请求过「全部」（limit 放宽到极大值），
       // 以便在截断时给用户明确的提示与「加载全部」入口。
       const [loadAll, setLoadAll] = useState(false)
+      // P2-2：重启后可从上次预演参数一键重新预演（拿新 planId，不沿用旧 planId）
+      const [lastPreview, setLastPreview] = useState(null)
+      useEffect(() => {
+        API.lastPreview().then((r) => setLastPreview(r?.preview ?? null)).catch(() => {})
+      }, [])
 
       const load = useCallback(async () => {
         setBusy(true)
@@ -229,13 +260,15 @@ window.__ModuleLoader__.load({
       const [workspace,setWorkspace]=useState('')
       const [days,setDays]=useState('')
       const [minMiB,setMinMiB]=useState('')
+      const [presetId,setPresetId]=useState('')
+      const activePreset=SESSION_PRESETS.find(p=>p.id===presetId)??null
       useEffect(()=>{
         const timer=setTimeout(()=>setNeedle(query.trim().toLowerCase()),200)
         return ()=>clearTimeout(timer)
       },[query])
-      useEffect(()=>{setPlan(null)},[query,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,selected])
+      useEffect(()=>{setPlan(null)},[query,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,selected,presetId])
       const loaded=data?.rows??[]
-      const rows=React.useMemo(()=>filterSessions(loaded,{needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy}),[data,needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy])
+      const rows=React.useMemo(()=>filterSessions(loaded,{needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,preset:activePreset}),[data,needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,presetId])
       const deletableRows = rows.filter((r) => !r.active)
       const toggleOne = (sessionId) => {
         setSelected((prev) => {
@@ -359,6 +392,11 @@ window.__ModuleLoader__.load({
               onChange: (e) => setOnlyArchived(e.target.checked),
             }),
             '只看已归档'),
+          // N5：过滤前统计，常驻提示还有多少个未归档会话未显示（N=0 时隐藏）
+          data?.summary?.archivedHidden > 0
+            ? h('span', { style: S.note },
+                `已按「只看已归档」过滤，另有 ${data.summary.archivedHidden} 个未归档会话未显示`)
+            : null,
           h(Btn, { onClick: load, disabled: busy }, busy ? '加载中…' : '刷新'),
           // D6：明确显示「仅显示前 N 个（共 M 个）」并提供加载全部
           data && data.truncated
@@ -398,9 +436,52 @@ window.__ModuleLoader__.load({
             h('input', { type: 'checkbox', checked: onlyCacheOnly, onChange: (e) => setOnlyCacheOnly(e.target.checked) }),
             '只看仅缓存'),
           h('span', { style: S.note }, `当前视图 ${rows.length} 个`),
+          // P2-4：摘要类会话筛选预设 chips（单选互斥，再点取消）
+          ...SESSION_PRESETS.map((p) => {
+            const active = presetId === p.id
+            return h('button', {
+              key: p.id,
+              type: 'button',
+              'aria-pressed': active,
+              onClick: () => setPresetId(active ? '' : p.id),
+              style: {
+                fontSize: 12, padding: '3px 10px', borderRadius: 999, cursor: 'pointer',
+                border: '1px solid ' + (active ? 'var(--dsw-alias-text-primary, #333)' : 'var(--dsw-alias-border-subtle, #d0d0d0)'),
+                background: active ? 'var(--dsw-alias-bg-elevated, #fff)' : 'transparent',
+                color: active ? 'var(--dsw-alias-text-primary, #333)' : 'var(--dsw-alias-text-secondary, #666)',
+              },
+            }, active ? `${p.label} ×` : p.label)
+          }),
         ),
+        // P2-4：预设命中且列表未全量加载时，明确提示只在已加载子集里筛选（绝不假装 0 命中）
+        activePreset && !loadAll && data
+          ? h('div', { role: 'status', style: { ...S.note, color: 'var(--dsw-alias-text-danger, #b3261e)' } },
+              `当前仅加载 ${data.rows.length} 条，筛选可能不完整，请点击「加载全部」；在已加载 ${data.rows.length} 条中筛出 ${rows.length} 条`)
+          : null,
         h('div', { style: S.row },
           data ? h('span', { style: S.note }, `共 ${data.summary.count} 个 · ${data.summary.humanBytes}`) : null,
+          // P2-2：上次预演参数可用时，显示「一键重新预演」入口（不沿用旧 planId）
+          lastPreview?.params?.sessionIds?.length > 0 && lastPreview.params.planScope === 'batch'
+            ? h(Btn, {
+                disabled: busy,
+                onClick: async () => {
+                  setBusy(true); setMsg('')
+                  try {
+                    const r = await API.purge({ sessionIds: lastPreview.params.sessionIds, dryRun: true })
+                    setPlan({ ...r, batch: true, batchIds: lastPreview.params.sessionIds })
+                  } catch (e) { setMsg('重新预演失败: ' + e.message) } finally { setBusy(false) }
+                },
+              }, `沿用上次预演参数重新预演（${lastPreview.params.sessionIds.length} 个）`)
+            : (lastPreview?.params?.sessionId
+                ? h(Btn, {
+                    disabled: busy,
+                    onClick: async () => {
+                      setBusy(true); setMsg('')
+                      try { setPlan(await API.purge({ sessionId: lastPreview.params.sessionId, dryRun: true })) }
+                      catch (e) { setMsg('重新预演失败: ' + e.message) } finally { setBusy(false) }
+                    },
+                  }, '沿用上次预演参数重新预演')
+                : null),
           data && data.summary
             ? h('span', { style: S.note },
                 `未归属 ${data.summary.ungrouped ?? 0} · 其中按目录推断 ${data.summary.inferred ?? 0}（这些会话未在工作区记录里登记归属，是按日志目录名反推的）`)
@@ -586,20 +667,48 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState('')
       // S2：缓存清理与其余破坏性入口统一为二次确认（原先点一次即执行）
       const [confirmClean, setConfirmClean] = useState(false)
-      async function scan() {
+      // P1-1：缓存分组独立展示。孤儿投影缓存行是最高频垃圾源，单独计数+清理；
+      // 其余类别折叠进「更多缓存」，request-images 默认不选。
+      const [orphanReport, setOrphanReport] = useState(null)
+      const [moreOpen, setMoreOpen] = useState(false)
+      const [includeMore, setIncludeMore] = useState({ requestImages: false, tempDirs: true })
+      async function scanOrphans() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.cache({ dryRun: true })
+          const r = await API.cache({ dryRun: true, include: ['projCache'] })
+          setOrphanReport(r)
+          setConfirmClean(false)
+        } catch (e) {
+          setMsg('扫描失败: ' + e.message)
+        } finally { setBusy(false) }
+      }
+      async function scanMore() {
+        setBusy(true); setMsg('')
+        try {
+          const include = Object.keys(includeMore).filter((k) => includeMore[k])
+          const r = await API.cache({ dryRun: true, include })
           setReport(r)
           setConfirmClean(false)
         } catch (e) {
           setMsg('扫描失败: ' + e.message)
         } finally { setBusy(false) }
       }
+      async function cleanOrphans() {
+        setBusy(true); setMsg('')
+        try {
+          const r = await API.cache(confirmPayload(orphanReport, { include: ['projCache'] }))
+          setMsg(describeResult(r))
+          setOrphanReport(r)
+        } catch (e) { setMsg('清理失败: ' + e.message) } finally {
+          setBusy(false)
+          setConfirmClean(false)
+        }
+      }
       async function clean() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.cache(confirmPayload(report,{}))
+          const include = Object.keys(includeMore).filter((k) => includeMore[k])
+          const r = await API.cache(confirmPayload(report, { include }))
           setMsg(describeResult(r))
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally {
@@ -607,36 +716,75 @@ window.__ModuleLoader__.load({
           setConfirmClean(false)
         }
       }
+      const orphanCount = orphanReport?.summary?.items ?? 0
+      const orphanBlockers = orphanReport?.blockers?.length ?? 0
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '磁盘缓存清理'),
-        h('div', { style: S.note }, '请求图片缓存、孤儿投影缓存行、过期 DSH 临时目录。'),
+        h('div', { style: S.note }, '孤儿投影缓存行（对应会话已不存在）可单独清理；请求图片与过期 DSH 临时目录折叠在「更多缓存」。'),
+        // P1-1：孤儿投影缓存行独立计数 + 独立清理按钮
         h('div', { style: S.row },
-          h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描'),
-          report?.planId && !report.blockers?.length && report.summary?.items > 0 && !confirmClean
+          h(Btn, { onClick: scanOrphans, disabled: busy }, busy ? '扫描中…' : '扫描孤儿投影缓存行'),
+          orphanReport?.planId && !orphanBlockers && orphanCount > 0 && !confirmClean
             ? h(Btn, {
                 danger: true,
                 onClick: () => setConfirmClean(true),
                 disabled: busy,
-              }, `清理 ${report.summary.items} 项 · ${report.summary.humanBytes}`)
+              }, `清理 ${orphanCount} 项 · ${orphanReport.summary.humanBytes}`)
+            : null,
+          orphanReport
+            ? h('span', { style: S.note }, `孤儿投影缓存行：${orphanCount} 项 · ${orphanReport?.summary?.humanBytes ?? '0 B'}`)
             : null,
         ),
-        h(Checks,{report}),
-        confirmClean && report?.planId && !report.blockers?.length
+        h(Checks, { report: orphanReport }),
+        confirmClean && orphanReport?.planId && !orphanBlockers && orphanReport?.mode !== 'report'
           ? h('div', { style: S.row },
               h('span', { style: S.note },
-                `确认清理 ${report?.summary?.items ?? '?'} 项缓存（约 ${report?.summary?.humanBytes ?? '0 B'}）？${modeText(report)}。`),
-              h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
+                `确认清理 ${orphanCount} 项孤儿投影缓存行（约 ${orphanReport?.summary?.humanBytes ?? '0 B'}）？${modeText(orphanReport)}。`),
+              h(Btn, { danger: true, onClick: cleanOrphans, disabled: busy }, busy ? '清理中…' : '确认清理'),
               h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
             )
           : null,
-        msg ? h('div', { style: S.note }, msg) : null,
-        report
-          ? h('div', null,
-              (report.groups || []).map((g) => h('div', { key: g.key, style: S.row },
-                h('span', { style: { ...S.note, minWidth: 200 } }, `${g.label}: ${g.items?.length || 0} 项`),
-              )),
+        // 更多缓存：请求图片 / 过期临时目录
+        h('div', { style: S.row },
+          h(Btn, { onClick: () => setMoreOpen(!moreOpen), disabled: busy }, moreOpen ? '收起更多缓存' : '更多缓存'),
+        ),
+        moreOpen
+          ? h('div', { style: { marginTop: 6 } },
+              h('div', { style: S.row },
+                h('label', { style: { ...S.note, display: 'flex', gap: 4, alignItems: 'center' } },
+                  h('input', { type: 'checkbox', checked: includeMore.requestImages, onChange: (e) => setIncludeMore({ ...includeMore, requestImages: e.target.checked }) }),
+                  '请求图片缓存'),
+                h('label', { style: { ...S.note, display: 'flex', gap: 4, alignItems: 'center' } },
+                  h('input', { type: 'checkbox', checked: includeMore.tempDirs, onChange: (e) => setIncludeMore({ ...includeMore, tempDirs: e.target.checked }) }),
+                  '过期 DSH 临时目录'),
+                h(Btn, { onClick: scanMore, disabled: busy }, busy ? '扫描中…' : '扫描所选项'),
+              ),
+              h(Checks, { report }),
+              report?.planId && !report.blockers?.length && report.summary?.items > 0 && !confirmClean
+                ? h('div', { style: S.row }, h(Btn, {
+                    danger: true,
+                    onClick: () => setConfirmClean(true),
+                    disabled: busy,
+                  }, `清理 ${report.summary.items} 项 · ${report.summary.humanBytes}`))
+                : null,
+              confirmClean && report?.planId && !report.blockers?.length && report?.mode !== 'report' && (report.groups ?? []).length
+                ? h('div', { style: S.row },
+                    h('span', { style: S.note },
+                      `确认清理 ${report?.summary?.items ?? '?'} 项缓存（约 ${report?.summary?.humanBytes ?? '0 B'}）？${modeText(report)}。`),
+                    h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
+                    h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
+                  )
+                : null,
+              report
+                ? h('div', null,
+                    (report.groups || []).map((g) => h('div', { key: g.key, style: S.row },
+                      h('span', { style: { ...S.note, minWidth: 200 } }, `${g.label}: ${g.items?.length || 0} 项`),
+                    )),
+                  )
+                : null,
             )
           : null,
+        msg ? h('div', { style: S.note }, msg) : null,
       )
     }
 
@@ -645,12 +793,14 @@ window.__ModuleLoader__.load({
       const [report, setReport] = useState(null)
       const [busy, setBusy] = useState(false)
       const [msg, setMsg] = useState('')
+      // P1-2：明细默认 40 条；点「展开全部明细」后带 detailLimit=200（后端上限）。
+      const [detailLimit, setDetailLimit] = useState(40)
       // S2：补面板入口，与工具能力对齐（原先只能通过模型工具触发）
       const [confirmClean, setConfirmClean] = useState(false)
-      async function scan() {
+      async function scan(limit = detailLimit) {
         setBusy(true); setMsg('')
         try {
-          setReport(await API.hygiene({ dryRun: true }))
+          setReport(await API.hygiene({ dryRun: true, detailLimit: limit }))
           setConfirmClean(false)
         } catch (e) {
           setMsg('扫描失败: ' + e.message)
@@ -659,7 +809,7 @@ window.__ModuleLoader__.load({
       async function clean() {
         setBusy(true); setMsg('')
         try {
-          const r = await API.hygiene(confirmPayload(report,{}))
+          const r = await API.hygiene(confirmPayload(report,{ detailLimit }))
           setMsg(describeResult(r))
           setReport(r)
         } catch (e) { setMsg('清理失败: ' + e.message) } finally {
@@ -672,7 +822,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.sectionTitle }, '工作区临时文件卫生'),
         h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认只盘点。'),
         h('div', { style: S.row },
-          h(Btn, { onClick: scan, disabled: busy }, busy ? '扫描中…' : '扫描工作区'),
+          h(Btn, { onClick: () => scan(detailLimit), disabled: busy }, busy ? '扫描中…' : '扫描工作区'),
           report?.planId && !report.blockers?.length && report.mode === 'trash' && totalDeletable > 0 && report?.dryRun === true && !confirmClean
             ? h(Btn, { danger: true, onClick: () => setConfirmClean(true), disabled: busy },
                 `清理 ${totalDeletable} 项 · ${report.summary.humanBytes}`)
@@ -689,15 +839,31 @@ window.__ModuleLoader__.load({
           : null,
         msg ? h('div', { style: S.note }, msg) : null,
         report
-          ? h('div', null, (report.workspaces || []).map((w) => h('div', { key: w.path, style: { margin: '8px 0' } },
-              h('div', { style: S.mono }, w.path),
-              h('div', { style: S.note },
-                `可删除 ${w.summary.deletable.count} · 待确认 ${w.summary.review.count} · 禁止 ${w.summary.protected}`),
-              (w.truncated?.deletable > 0 || w.truncated?.review > 0)
-                ? h('div', { style: S.note },
-                    `明细仅显示前 40 条（另有可删除 ${w.truncated.deletable} 条、待确认 ${w.truncated.review} 条未列出）`)
-                : null,
-            )))
+          ? h('div', null,
+              detailLimit < 200
+                ? h('div', { style: S.row },
+                    h(Btn, { onClick: () => { setDetailLimit(200); scan(200) }, disabled: busy }, '展开全部明细（最多 200 条）'),
+                  )
+                : h('div', { style: S.row },
+                    h('span', { style: S.note }, '明细已展开到上限 200 条；计数与清理仍基于完整列表。'),
+                    h(Btn, { onClick: () => { setDetailLimit(40); scan(40) }, disabled: busy }, '收起明细'),
+                  ),
+              (report.workspaces || []).map((w) => h('div', { key: w.path, style: { margin: '8px 0' } },
+                h('div', { style: S.mono }, w.path),
+                h('div', { style: S.note },
+                  `可删除 ${w.summary.deletable.count} · 待确认 ${w.summary.review.count} · 禁止 ${w.summary.protected}`),
+                (w.truncated?.deletable > 0 || w.truncated?.review > 0)
+                  ? h('div', { style: S.note },
+                      `明细仅显示前 ${detailLimit} 条（另有可删除 ${w.truncated.deletable} 条、待确认 ${w.truncated.review} 条未列出）`)
+                  : null,
+                // P1-2：已展开时展示明细列表（默认 40 / 展开最多 200）
+                detailLimit >= 200
+                  ? h('div', { style: { margin: '4px 0', maxHeight: 240, overflow: 'auto' } },
+                      (w.deletable || []).map((f) => h('div', { key: f.path, style: { ...S.note, ...S.mono } }, `可删除 · ${f.rel ?? f.path}`)),
+                      (w.review || []).map((f) => h('div', { key: f.path, style: { ...S.note, ...S.mono } }, `待确认 · ${f.rel ?? f.path}`)),
+                    )
+                  : null,
+              )))
           : null,
       )
     }
@@ -870,11 +1036,22 @@ window.__ModuleLoader__.load({
     }
 
     // R-11：当前模式常驻可见 —— 用户必须随时知道「删除去了哪」「草稿夹会不会真删」。
+    // P2-1：面板删除方式开关（方案 C，内存态，重启回落配置默认）。切换 permanent 需输入确认词。
     function ModeBanner() {
       const [meta, setMeta] = useState(null)
-      useEffect(() => {
-        API.status().then(setMeta).catch(() => setMeta(null))
-      }, [])
+      const [busy, setBusy] = useState(false)
+      const [confirmMode, setConfirmMode] = useState(false)
+      const [confirmText, setConfirmText] = useState('')
+      const refresh = useCallback(() => API.status().then(setMeta).catch(() => setMeta(null)), [])
+      useEffect(() => { refresh() }, [refresh])
+      async function switchMode(deletion) {
+        setBusy(true)
+        try {
+          const payload = deletion === 'permanent' ? { deletion, confirmText } : { deletion }
+          const r = await API.mode(payload)
+          if (r.ok) { setConfirmMode(false); setConfirmText(''); await refresh(); setMeta((m) => ({ ...(m ?? {}), deletion: r.deletion })) }
+        } catch (e) { /* ignore */ } finally { setBusy(false) }
+      }
       if (!meta) return null
       const permanent = meta.deletion === 'permanent'
       const readOnly = meta.layout && meta.layout.ok === false
@@ -885,7 +1062,7 @@ window.__ModuleLoader__.load({
       ]
       if (readOnly) chips.push('只读模式（DSH 布局未验证）')
       if (trashDown) chips.push('回收站不可用，已禁止删除')
-      return h('div', { style: { ...S.row, gap: 6 } },
+      return h('div', { style: { ...S.row, gap: 6, alignItems: 'center' } },
         chips.map((text, i) => h('span', {
           key: i,
           style: {
@@ -900,6 +1077,25 @@ window.__ModuleLoader__.load({
               : 'var(--dsw-alias-text-secondary, #666)',
           },
         }, text)),
+        // P2-1：删除方式切换（内存态，重启回落配置默认）
+        h('span', { style: { marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' } },
+          h('span', { style: { ...S.note, fontSize: 11 } }, '仅本次运行生效（重启回落配置默认）'),
+          permanent
+            ? h(Btn, { onClick: () => switchMode('recycle'), disabled: busy }, '切回回收站')
+            : h(Btn, { onClick: () => setConfirmMode(true), disabled: busy }, '切换到永久删除…'),
+        ),
+        confirmMode && !permanent
+          ? h('div', { style: { ...S.row, width: '100%' } },
+              h('span', { style: S.note }, '永久删除不可恢复。请输入「永久删除」确认：'),
+              h('input', {
+                value: confirmText, placeholder: '永久删除',
+                onChange: (e) => setConfirmText(e.target.value),
+                style: { ...S.note, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)' },
+              }),
+              h(Btn, { danger: true, disabled: busy || confirmText.trim() !== '永久删除', onClick: () => switchMode('permanent') }, '确认切换'),
+              h(Btn, { onClick: () => { setConfirmMode(false); setConfirmText('') }, disabled: busy }, '取消'),
+            )
+          : null,
       )
     }
 

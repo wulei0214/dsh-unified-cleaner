@@ -103,10 +103,26 @@ const okText = renderText({
 expect(/^DONE/m.test(okText), 'success render contains DONE')
 expect(!/FAILED/.test(okText), 'success render has no FAILED')
 
-// 无目录可删
+// 无目录可删（真·无事可做）
 const noopText = renderText({ ...base, deleted: [], failed: [] })
 expect(/NOTHING/.test(noopText), 'noop render contains NOTHING')
 expect(!/^DONE/m.test(noopText), 'noop render must not claim DONE')
+
+// P0-b 三类拆分：目标确实不存在 → 保持 NOTHING
+const absentText = renderText({ ...base, absent: true, existed: false, deleted: [], failed: [] })
+expect(/NOTHING/.test(absentText), 'absent render contains NOTHING')
+expect(!/^DONE/m.test(absentText), 'absent render must not claim DONE')
+
+// P0-b：仅缓存会话但清掉了投影缓存/记账 → CLEANED，不得再说 NOTHING
+const cleanedText = renderText({ ...base, existed: false, projRows: 1, wsRefs: 0, deleted: [], failed: [] })
+expect(/CLEANED/.test(cleanedText), 'cache-only cleaned render contains CLEANED')
+expect(!/NOTHING/.test(cleanedText), 'cache-only cleaned render must not say NOTHING')
+expect(/projRows=1/.test(cleanedText), 'cache-only cleaned render reports projRows')
+expect(/磁盘本无目录/.test(cleanedText), 'cache-only cleaned render explains no directory on disk')
+
+// P0-b：仅缓存且什么也没做 → 保持 NOTHING
+const cleanNoopText = renderText({ ...base, existed: false, projRows: 0, wsRefs: 0, deleted: [], failed: [] })
+expect(/NOTHING/.test(cleanNoopText), 'cache-only noop render contains NOTHING')
 
 // —— 3) 端到端：让真实删除失败，确认工具输出不是 DONE ——
 // 用只读目录难以稳定构造；改为把目标目录做成 junction（预检会拒绝，返回 ok:false），

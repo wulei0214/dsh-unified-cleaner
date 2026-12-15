@@ -53,3 +53,17 @@ test('后台任务渲染出 jobId，而不是伪装成「没有可删目录」',
   assert.match(text,new RegExp(`jobId=${started.jobId}`))
   assert.ok(!/NOTHING/u.test(text),`后台任务不应渲染成 NOTHING，实际：${text}`)
 })
+
+test('P0-b：仅缓存清理成功渲染 CLEANED，文案按三类拆分',async()=>{
+  const base={ok:true,dryRun:false,sessionId:sid,humanBytes:'0 B',freedBytes:0,deleted:[],failed:[],cascade:[]}
+  const t=(v)=>textOf(tools.unified_session_purge,{result:{...base,...v}})
+  // 仅缓存、清理了投影缓存/记账 → CLEANED
+  const cleaned=t({existed:false,projRows:1,wsRefs:2})
+  assert.match(cleaned,/CLEANED/); assert.ok(!/NOTHING/u.test(cleaned)); assert.match(cleaned,/projRows=1/); assert.match(cleaned,/wsRefs=2/)
+  // 目标确实不存在 → 保持 NOTHING
+  const absent=t({absent:true,existed:false,projRows:0,wsRefs:0})
+  assert.match(absent,/NOTHING/)
+  // 仅缓存、真无事可做 → 保持 NOTHING
+  const noop=t({existed:false,projRows:0,wsRefs:0})
+  assert.match(noop,/NOTHING/)
+})

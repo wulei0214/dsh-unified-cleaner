@@ -6,6 +6,10 @@ import path from 'node:path'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-config-'))
 process.env.DSH_HOME = home
+// P0-a：测试必须隔离真实 %TEMP%，避免 purgeCache(permanent) 扫描/删除用户临时目录。
+const isolatedTemp = path.join(home, 'tmp')
+fs.mkdirSync(isolatedTemp, { recursive: true })
+process.env.TEMP = process.env.TMP = isolatedTemp
 fs.mkdirSync(path.join(home, 'sessions', 'proj'), { recursive: true })
 fs.mkdirSync(path.join(home, 'storages', 'session_projcache', 'sessions'), { recursive: true })
 

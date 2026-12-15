@@ -12,6 +12,10 @@ import path from 'node:path'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-d5d6p3-'))
 process.env.DSH_HOME = home
+// P0-a：隔离真实 %TEMP%，测试创建的 dsh-spill-* 目录只落在本夹具内。
+const isolatedTemp = path.join(home, 'tmp')
+fs.mkdirSync(isolatedTemp, { recursive: true })
+process.env.TEMP = process.env.TMP = isolatedTemp
 fs.mkdirSync(path.join(home, 'sessions', 'proj'), { recursive: true })
 fs.mkdirSync(path.join(home, 'storages', 'session_projcache', 'sessions'), { recursive: true })
 
@@ -188,7 +192,7 @@ expect(purgeRes3.tempSweep.some((p) => p.includes(nameDir)),
 expect(!fs.existsSync(nameDir), 'R-06: name-attributed dir removed')
 
 fs.rmSync(tmpRoot, { recursive: true, force: true })
-fs.rmSync(realTmp ? dirName && path.join(realTmp, dirName) : '', { recursive: true, force: true })
+fs.rmSync(path.join(realTmp, dirName), { recursive: true, force: true })
 fs.rmSync(home, { recursive: true, force: true })
 console.log(fails === 0 ? 'RESULT: PASS' : `RESULT: FAIL (${fails})`)
 process.exit(fails === 0 ? 0 : 1)

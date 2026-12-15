@@ -8,6 +8,10 @@ import path from 'node:path'
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-review-'))
 process.env.DSH_HOME = home
+// P0-a：隔离真实 %TEMP%，冲突/独占目录只建在本夹具内。
+const isolatedTemp = path.join(home, 'tmp')
+fs.mkdirSync(isolatedTemp, { recursive: true })
+process.env.TEMP = process.env.TMP = isolatedTemp
 const { apply } = await import('../lib/index.js')
 const jobs = await import('../lib/jobs.js')
 const history = await import('../lib/history.js')
