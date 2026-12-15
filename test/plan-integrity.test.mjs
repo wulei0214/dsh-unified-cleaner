@@ -21,6 +21,10 @@ function setup() {
  const run=planId=>tools.unified_session_purge.execute({sessionId:id,dryRun:!planId,confirm:!!planId,planId})
  return {home,id,tmp,ws,dir,run,tools}
 }
+test('过期临时目录仍关联现有会话时不列入清理',async()=>{
+ const f=setup();fs.mkdirSync(f.tmp);const old=new Date(0);fs.utimesSync(f.tmp,old,old)
+ const p=await f.tools.unified_cache_clean.execute({include:['tempDirs']});assert.equal(p.candidateCount,0)
+})
 test('清理前保存归属、归档、置顶',async()=>{const f=setup();await f.run((await f.run()).planId);const [r]=await listRecords();assert.deepEqual(r.workspaceSnapshot,[{sessionId:f.id,workspaceId:'one',archived:true,pinned:true}])})
 test('确认后新增的临时输出不动',async()=>{const f=setup();const p=await f.run();fs.mkdirSync(f.tmp);await f.run(p.planId);assert.ok(fs.existsSync(f.tmp))})
 test('名称只包含 ID 不能证明独占',async()=>{const f=setup();const target=f.tmp+'-mixed-report';fs.mkdirSync(target);await f.run((await f.run()).planId);assert.ok(fs.existsSync(target))})

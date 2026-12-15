@@ -24,6 +24,10 @@ for(const mode of ['absent','outside','added-child'])test(mode+' 无关联副作
  const r=await purgeSessions([target],deps,opts)
  assert.deepEqual(calls,[]);assert.ok(fs.existsSync(dir(ids[0])));assert.equal(r.skipped.length,1)
 })
+test('同一会话多个位置时不擅自处理第一处',async()=>{
+ const {ids,deps,opts,calls}=fixture();fs.mkdirSync(path.join(process.env.DSH_HOME,'sessions','other',ids[0]),{recursive:true})
+ const r=await purgeSessions([ids[0]],deps,opts);assert.equal(r.deletedSessions,0);assert.deepEqual(calls,[])
+})
 test('父子重叠不重复计数、通知和记账',async()=>{
  const {ids,deps,opts,calls}=fixture();const r=await purgeSessions(ids,deps,opts)
  assert.equal(r.freedBytes,4);assert.equal(r.movedBytes,4);assert.equal(r.humanBytes,'4 B');assert.equal(calls.length,10)
