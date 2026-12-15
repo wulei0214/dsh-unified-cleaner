@@ -1,6 +1,35 @@
 # 变更记录
 
 
+## 0.11.0
+
+按《插件优化修复任务单（共 11 项）》完成的优化与修复。
+
+### 修复与正确性
+
+- **报告口径（P0-b）**：仅缓存会话清理成功后不再显示「已移入回收站 0 项 · 0 B」或 `NOTHING`；按三类拆分——目标不存在（`NOTHING`）、仅缓存但清理了关联缓存/记账（`CLEANED`）、仅缓存但无可做（`NOTHING`）。
+- **测试隔离（P0-a）**：`config.test.mjs`、`d5d6p3.test.mjs`、`review-fixes.test.mjs` 在测试内把 `TEMP/TMP` 隔离到夹具目录，避免测试扫描/永久删除真实 `%TEMP%`；修正 `d5d6p3` 的无效清理路径。
+- **`requireExplicitConfirm` 弃用（P0-c）**：确认策略沿用方案 B（恒要求 `dryRun:false + confirm:true + planId`），字段在配置、补丁与文档中标注为已弃用、恒不生效；`wantsExecute` 标记 `@deprecated` 并保留兼容；`confirm-policy.test.mjs` 未改动。
+
+### 性能与可靠性
+
+- **单条清理合并子进程（P1-3a）**：一次清理计划内的全部目录合并为一次 `trashBatch` 调用，结果按目录重新归因，保留失败隔离。
+- **计划指纹异步化（P1-3b）**：`fingerprint()` 改为异步全树走查，`putPlan/takePlan` 异步化，哈希范围不变。
+- **孤儿投影缓存独立清理（P1-1）**：`scanOrphanProjCache` 导出；面板拆出「孤儿投影缓存行」独立计数与清理按钮（`include:['projCache']`），请求图片缓存折叠进「更多缓存」默认不选。
+- **工作区明细展开（P1-2）**：`hygiene` 透传 `detailLimit` 并夹取到 0–200；面板新增「展开全部明细（最多 200 条）/收起明细」，计数与清理仍基于完整列表。
+
+### 界面与记录
+
+- **上次预演参数持久化（P2-2）**：仅持久化预演参数/摘要到 `last-preview.json`，不落盘 `planId` 与指纹；重启或模块重载后可用同参数一键重新预演拿新 `planId`。
+- **删除方式内存开关（P2-1、方案 C）**：新增 `POST /api/unified-cleaner/mode`，只能接受 `recycle|permanent`；切到 permanent 需输入确认词「永久删除」并写一条历史记录；纯内存态、重启回落配置默认；所有删除路由仍只信 `resolved.deletion`，不接受请求体覆盖。面板 `ModeBanner` 提供切换按钮、确认词输入与即时刷新。
+- **onlyArchived 过滤提示（N5）**：`listSessions` 返回过滤前 `total` 与 `archivedHidden`，面板常驻提示还有多少个未归档会话未显示；默认只看已归档不变。
+- **删除记录带会话标题（P2-3）**：删除前采集主会话与全部级联会话的 `locate` 与标题（修复主会话 `workspaceSnapshot` 原为 `loc:null` 的缺口），`workspaceSnapshot` 条目新增 `title`（清洗控制字符、截断 120 字符）；`restore` 流程与 schemaVersion 不变；清理记录/恢复检查显示标题，旧记录兼容。
+- **摘要类会话筛选预设（P2-4）**：新增 `SESSION_PRESETS`，筛选栏提供单选互斥的摘要类 chips（与手输搜索叠加）；按标题前缀、大小写不敏感匹配；未全量加载时提示只在已加载子集筛选，需点「加载全部」。
+
+### 工程
+
+- 路由数 6 → 7（新增模式路由）；测试套件新增 7 个测试文件（孤儿缓存拆分、明细上限、单条合并删除、模式切换、归档过滤提示、标题记录、上次预演参数），全部纳入 `npm test`。
+
 ## 0.10.1
 
 - 单条、批量、缓存、草稿统一传递预演计划；拒绝、过期、后台失败与实际删除方式分开提示。

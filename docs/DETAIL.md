@@ -90,28 +90,25 @@ DSH 只登记「活动时创建的会员」，历史会话、子代理会话、�
 - 草稿扫描与会话列表已改为异步；回收站子进程仍是同步调用（批量已合并为一次），单次批量删除会同步等待。
 - 面板已具备概览四卡、进度条、停止后续处理、清理记录区块；这些只做过静态断言与路由级验证，未做浏览器点击级验证。
 
-## 确认策略（`session.requireExplicitConfirm` 当前不生效）
+## 确认策略（`session.requireExplicitConfirm` 已弃用、恒不生效）
 
-0.10.0 起，三个破坏性入口（会话清理、缓存清理、工作区卫生）执行时必须**三件齐备**：
+`session.requireExplicitConfirm` 自 0.10.0 起是一枚**已弃用的兼容字段**：无论配置为
+`true` 还是 `false`，三个破坏性入口（会话清理、缓存清理、工作区卫生）执行时都必须
+**三件齐备**：
 
 ```text
 dryRun: false  +  confirm: true  +  有效 planId（预演签发、一次性、默认 10 分钟）
 ```
 
-`session.requireExplicitConfirm` 无论设为 `true` 还是 `false`，行为都一样。原因：
+原因：
 
 1. 清理不可逆，三件齐备比两件更安全；
 2. 面板与 AI 工具共用 `lib/safety.js` 的 `decideExecution`，允许 `false` 生效等于在配置里留一个「一句话关掉确认」的口子；
-3. 字段保留是为了不让既有配置文件报错。
+3. 字段保留是为了不让既有配置文件报错；不要把它当成可关闭确认的开关。
 
-实现细节：`decideExecution` 调用时未传 `requireConfirm`，恒取默认 `true`；`lib/actions.js` 导出的 `wantsExecute` 保留旧语义但主路径不再调用，只有测试引用。
+实现细节：`decideExecution` 调用时未传 `requireConfirm`，恒取默认 `true`；`lib/actions.js` 导出的 `wantsExecute` 已标注 `@deprecated`，仅测试引用，主路径不再调用。
 
-若要恢复该字段的语义，只需在 `lib/actions.js` 三个动作里把
-`decideExecution({ args })` 改为
-`decideExecution({ args, requireConfirm: resolved.session.requireExplicitConfirm })`，
-并补「设为 false 时两件即可执行」的测试。**在此之前，调用方一律按「恒要求三件」编写。**
-
-锁定行为的测试：`test/confirm-policy.test.mjs`（4 条）。
+**不要恢复该字段的 false 语义**（方案 A 已否决）。若确需变更确认策略，应整体评审安全设计，而不是单点放开配置。锁定测试：`test/confirm-policy.test.mjs`（4 条，一行不改）。
 
 ## 执行流程（0.10.0 起）
 

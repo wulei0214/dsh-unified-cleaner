@@ -164,7 +164,7 @@ npm test        # 13 套测试
 | `m1.test.mjs` | 级联计算、dry-run、运行中拒绝、符号链接拒绝、幂等、通知语义（P1-4） |
 | `m2.test.mjs` | 缓存三类目标的过期判定、dry-run 不删、protected 前缀、freedBytes |
 | `m3.test.mjs` | 草稿夹分类、**保护 glob 任意层级**（D1）、超 40 项仍全删、深度跳过计数 |
-| `routes.test.mjs` | 6 条 fetch 路由注册与 dispose |
+| `routes.test.mjs` | 7 条 fetch 路由注册与 dispose |
 | `projectkey.test.mjs` | projectKey 编码规则 + 仓库内 fixture + 真实环境可选段 |
 | `batch.test.mjs` | 批内去重、运行中/非法 id 跳过、**批量只调用一次删除**（P-1） |
 | `trash.test.mjs` | 小批量 + 84001 字符长路径（stdin 传递）+ **中文路径真实回收站** |
@@ -185,7 +185,7 @@ lib/m3-hygiene.js        工作区草稿夹盘点
 lib/workspace-index.js   工作区记账与 projectKey 推断
 lib/paths.js             DSH_HOME 解析、ID 校验、体积统计
 lib/trash.js             删除唯一出口（回收站 / 永久）
-lib/routes.js            面板调用的 6 条 fetch 路由
+lib/routes.js            面板调用的 7 条 fetch 路由
 client.js                左侧栏面板
 test/fixtures/           测试夹具（不依赖真实环境）
 ```
@@ -208,9 +208,9 @@ test/fixtures/           测试夹具（不依赖真实环境）
 | `dryRun:false` + `confirm:true` | 预演（缺 `planId`）→ 返回 `plan-required` |
 | `dryRun:false` + `confirm:true` + 有效 `planId` | **执行** |
 
-### `requireExplicitConfirm` 为何不生效（0.10.0 起）
+### `requireExplicitConfirm` 已弃用、为何不生效（0.10.0 起）
 
-**结论：这个字段当前只是被解析和回显，不改变任何行为；主路径恒要求「三件齐备」。**
+**结论：这个字段只是被解析和回显，不改变任何行为；已弃用，请勿使用。主路径恒要求「三件齐备」。**
 
 | 你把它设成 | 实际行为 |
 |---|---|
@@ -227,8 +227,9 @@ test/fixtures/           测试夹具（不依赖真实环境）
 
 如果将来要让它重新生效，需要改的只有一处：在 `lib/actions.js` 的三个动作里把
 `decideExecution({ args })` 改成
-`decideExecution({ args, requireConfirm: resolved.session.requireExplicitConfirm })`，
-同时补一条「设为 false 时两件即可执行」的测试。**在此之前，请按「恒要求三件」来写调用方。**
+`decideExecution({ args, requireConfirm: resolved.session.requireExplicitConfirm })`。
+
+**注意（0.10.0 起方案 B 已定）：`requireExplicitConfirm:false` 不再放开确认，字段已弃用、恒不生效。** 不要再恢复 false 语义；`wantsExecute` 已标 `@deprecated` 且主路径不再调用。调用方一律按「恒要求三件」编写。
 
 锁定这一行为的测试：`test/confirm-policy.test.mjs`（4 条，含「设为 false 仍要求 confirm」）。
 
