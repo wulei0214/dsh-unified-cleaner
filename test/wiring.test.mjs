@@ -115,6 +115,7 @@ const EXPECTED_ROUTES = [
   '/api/unified-cleaner/cache',
   '/api/unified-cleaner/hygiene',
   '/api/unified-cleaner/recycle-bin',
+  '/api/unified-cleaner/mode',
 ]
 const registeredPaths = (ctx._fetch?.registered ?? []).map((r) => r.path)
 expect(registeredPaths.length === EXPECTED_ROUTES.length,
