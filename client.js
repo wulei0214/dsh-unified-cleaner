@@ -70,7 +70,6 @@ window.__ModuleLoader__.load({
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(payload),
         }).then((r) => r.json()),
-      lastPreview: () => fetch('/api/unified-cleaner/status?preview=last').then((r) => r.json()),
     }
 
     const S = {
@@ -220,12 +219,6 @@ window.__ModuleLoader__.load({
       // D6：后端默认只回 300 行。这里记录是否已请求过「全部」（limit 放宽到极大值），
       // 以便在截断时给用户明确的提示与「加载全部」入口。
       const [loadAll, setLoadAll] = useState(false)
-      // P2-2：重启后可从上次预演参数一键重新预演（拿新 planId，不沿用旧 planId）
-      const [lastPreview, setLastPreview] = useState(null)
-      useEffect(() => {
-        API.lastPreview().then((r) => setLastPreview(r?.preview ?? null)).catch(() => {})
-      }, [])
-
       const load = useCallback(async () => {
         setBusy(true)
         setMsg('')
@@ -269,7 +262,9 @@ window.__ModuleLoader__.load({
       useEffect(()=>{setPlan(null)},[query,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,selected,presetId])
       const loaded=data?.rows??[]
       const rows=React.useMemo(()=>filterSessions(loaded,{needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,preset:activePreset}),[data,needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,presetId])
-      const deletableRows = rows.filter((r) => !r.active)
+      // 运行中与状态未知都不可选；已加载但空闲（idle）的会话可以正常删除。
+      const pending = (r) => Boolean(r.active || r.activeUnknown)
+      const deletableRows = rows.filter((r) => !pending(r))
       const toggleOne = (sessionId) => {
         setSelected((prev) => {
           const next = new Set(prev)
@@ -286,7 +281,7 @@ window.__ModuleLoader__.load({
       }
       // R-16：三种全选语义分开，「全选」永远不是含糊的一句话
       const visibleRows = showAllRows ? rows : rows.slice(0, ROW_LIMIT)
-      const selectScope = scope => setSelected(new Set(scope.filter(r=>!r.active).map(r=>r.sessionId)))
+      const selectScope = scope => setSelected(new Set(scope.filter(r=>!pending(r)).map(r=>r.sessionId)))
       const selectVisible = () => selectScope(visibleRows)
       const selectFiltered = () => selectScope(deletableRows)
       const selectLoaded = () => selectScope(loaded)
@@ -460,28 +455,6 @@ window.__ModuleLoader__.load({
           : null,
         h('div', { style: S.row },
           data ? h('span', { style: S.note }, `共 ${data.summary.count} 个 · ${data.summary.humanBytes}`) : null,
-          // P2-2：上次预演参数可用时，显示「一键重新预演」入口（不沿用旧 planId）
-          lastPreview?.params?.sessionIds?.length > 0 && lastPreview.params.planScope === 'batch'
-            ? h(Btn, {
-                disabled: busy,
-                onClick: async () => {
-                  setBusy(true); setMsg('')
-                  try {
-                    const r = await API.purge({ sessionIds: lastPreview.params.sessionIds, dryRun: true })
-                    setPlan({ ...r, batch: true, batchIds: lastPreview.params.sessionIds })
-                  } catch (e) { setMsg('重新预演失败: ' + e.message) } finally { setBusy(false) }
-                },
-              }, `沿用上次预演参数重新预演（${lastPreview.params.sessionIds.length} 个）`)
-            : (lastPreview?.params?.sessionId
-                ? h(Btn, {
-                    disabled: busy,
-                    onClick: async () => {
-                      setBusy(true); setMsg('')
-                      try { setPlan(await API.purge({ sessionId: lastPreview.params.sessionId, dryRun: true })) }
-                      catch (e) { setMsg('重新预演失败: ' + e.message) } finally { setBusy(false) }
-                    },
-                  }, '沿用上次预演参数重新预演')
-                : null),
           data && data.summary
             ? h('span', { style: S.note },
                 `未归属 ${data.summary.ungrouped ?? 0} · 其中按目录推断 ${data.summary.inferred ?? 0}（这些会话未在工作区记录里登记归属，是按日志目录名反推的）`)
@@ -541,8 +514,8 @@ window.__ModuleLoader__.load({
         // R-16：选择范围显式控制，避免「只看到一部分却全选了全部」
         h('div', { style: S.row },
           h(Btn, { onClick: selectVisible, disabled: busy || visibleRows.length === 0 },
-            `全选当前显示（${visibleRows.filter((r) => !r.active).length}）`),
-          h(Btn, { onClick: selectLoaded, disabled: busy || !loaded.length }, '全选所有已加载（'+loaded.filter(r=>!r.active).length+'）'),
+            `全选当前显示（${visibleRows.filter((r) => !pending(r)).length}）`),
+          h(Btn, { onClick: selectLoaded, disabled: busy || !loaded.length }, '全选所有已加载（'+loaded.filter(r=>!pending(r)).length+'）'),
           h(Btn, { onClick: selectFiltered, disabled: busy || deletableRows.length === 0 },
             `全选筛选结果（${deletableRows.length}）`),
           h(Btn, { onClick: () => setSelected(new Set()), disabled: busy || selected.size === 0 }, '清空选择'),
@@ -593,7 +566,7 @@ window.__ModuleLoader__.load({
                       h('input', {
                         type: 'checkbox',
                         checked: selected.has(r.sessionId),
-                        disabled: busy || r.active,
+                        disabled: busy || pending(r),
                         onChange: () => toggleOne(r.sessionId),
                         'aria-label': `选择 ${r.sessionId}`,
                       })),
@@ -643,10 +616,10 @@ window.__ModuleLoader__.load({
                       }, r.sessionId),
                       r.parent ? h('div', { style: S.note }, '子代理 · ' + r.parent) : null),
                     h('td', { style: S.td }, bytes(r.bytes)),
-                    h('td', { style: S.td }, r.active ? '运行中' : r.archived ? '已归档' : (r.onDisk ? '正常' : '仅缓存')),
+                    h('td', { style: S.td }, r.active ? '运行中' : r.activeUnknown ? '状态未知' : r.archived ? '已归档' : (r.onDisk ? '正常' : '仅缓存')),
                     h('td', { style: S.td },
                       // 按钮文字就是动作本身，不加省略号（避免看起来还有别的内容）
-                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || r.active }, r.active ? '运行中' : '删除')),
+                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || pending(r) }, r.active ? '运行中' : r.activeUnknown ? '状态未知' : '删除')),
                   ),
                 )),
               ),
