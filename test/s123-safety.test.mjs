@@ -57,7 +57,7 @@ function makeCtx(workspacePaths) {
 
 // —— S1：未注册路径被拒绝，且文件保持不变 ——
 const ctx = makeCtx([WS])
-plugin.apply(ctx, { deletion: 'permanent', hygiene: { mode: 'trash' } })
+plugin.apply(ctx, { deletion: 'permanent', hygiene: { mode: 'trash' } }, { allowPermanent: true })
 const hygieneTool = ctx._tools.get('unified_workspace_hygiene')
 
 const outsideRes = await hygieneTool.execute({ workspacePath: OUTSIDE, dryRun: false })
@@ -82,7 +82,7 @@ expect(altRes.ok !== false, 'S1: normalized path variant resolves to registered 
 
 // —— S2：缓存清理需要 confirm:true 才执行 ——
 const ctx2 = makeCtx([WS])
-plugin.apply(ctx2, { deletion: 'permanent' })
+plugin.apply(ctx2, { deletion: 'permanent' }, { allowPermanent: true })
 const cacheTool = ctx2._tools.get('unified_cache_clean')
 
 // 造一个可清理的过期孤儿投影缓存（请求图片缓存现在因归属未验证而只报告）

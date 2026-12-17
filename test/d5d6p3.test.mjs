@@ -134,7 +134,7 @@ fs.mkdirSync(realDeep, { recursive: true })
 fs.writeFileSync(path.join(realDeep, 'note.txt'), `session id: ${needle}`)
 
 const p3Ctx = makeCtx([{ header: { id: needle } }])
- plugin2.apply(p3Ctx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } })
+  plugin2.apply(p3Ctx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } }, { allowPermanent: true })
 const p3Plan = await p3Ctx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes = await p3Ctx._tools.get('unified_session_purge').execute({
   sessionId: needle,
@@ -160,7 +160,7 @@ fs.writeSync(fd, Buffer.from(`session id: ${needle}\n`.repeat(10)))
 fs.writeSync(fd, Buffer.alloc(10 * 1024 * 1024), 0, 10 * 1024 * 1024, 4 * 1024 * 1024)
 fs.closeSync(fd)
 const p3bCtx = makeCtx([{ header: { id: needle } }])
- plugin2.apply(p3bCtx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } })
+  plugin2.apply(p3bCtx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } }, { allowPermanent: true })
 const p3bPlan = await p3bCtx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes2 = await p3bCtx._tools.get('unified_session_purge').execute({
   sessionId: needle,
@@ -179,7 +179,7 @@ const nameDir = path.join(realTmp, `dsh-subprocess-${needle}`)
 fs.mkdirSync(nameDir, { recursive: true })
 fs.writeFileSync(path.join(nameDir, 'out.txt'), 'data')
 const p3cCtx = makeCtx([{ header: { id: needle } }])
- plugin2.apply(p3cCtx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } })
+  plugin2.apply(p3cCtx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } }, { allowPermanent: true })
 const p3cPlan = await p3cCtx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes3 = await p3cCtx._tools.get('unified_session_purge').execute({
   sessionId: needle,

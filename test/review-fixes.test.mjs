@@ -29,7 +29,7 @@ function ctxWith(headers) {
     agents: { get: () => null },
   }
   const ctx = { tools: { register: (t) => (tools[t.name] = t) }, effect: (f) => f(), inject: (_, f) => f(ctx), get: (n) => services[n] }
-apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true } })
+apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true } }, { allowPermanent: true })
   return tools
 }
 

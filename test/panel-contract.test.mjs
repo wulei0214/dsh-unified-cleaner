@@ -8,7 +8,7 @@ import {normalizeConfig} from '../lib/config.js'
 import {appendRecord} from '../lib/history.js'
 import os from 'node:os'
 import path from 'node:path'
-test('失败项重新预演只授权失败路径，并区分永久删除模式',async()=>{
+test('失败项重新预演只授权失败路径',async()=>{
  const home=process.env.DSH_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'uc-retry-'))
  const folder=path.join(home,'draft');fs.mkdirSync(folder)
  const [a,b]=['a.tmp','b.tmp'].map(n=>path.join(folder,n))
@@ -40,10 +40,10 @@ test('四种确认操作使用预演编号，拒绝缺号、阻断和过期计�
  }
  for(const p of [{},{planId:'u',blockers:[{}]},{planId:'u',ok:false},{planId:'u',planExpiresAt:'2020-01-01'}])assert.throws(()=>confirm(p,{}))
 })
-test('请求被拒不能渲染成成功，永久模式不能承诺可还原',()=>{
- const describe=helper('describeResult');assert.match(describe({ok:false,error:'plan-required'}),/plan-required/)
- assert.doesNotMatch(describe({deletion:'permanent',deleted:['a']}),/回收站|可还原/)
- assert.match(describe({deletion:'recycle',deleted:['a']}),/移入回收站/)
+test('请求被拒不能渲染成成功，新执行统一按回收站提示',()=>{
+  const describe=helper('describeResult');assert.match(describe({ok:false,error:'plan-required'}),/plan-required/)
+  assert.match(describe({deletion:'permanent',deleted:['a']}),/移入回收站/)
+  assert.match(describe({deletion:'recycle',deleted:['a']}),/移入回收站/)
 })
 test('工作区、最小大小与时间条件组合，并按归档时间排序',()=>{
  const filter=helper('filterSessions');const rows=[1,2,3,4].map(i=>({workspaceId:i===4?'b':'a',sessionId:String(i),bytes:i*1048576,archivedAt:`2025-01-0${i}`,updatedAt:Date.now()-i*86400000}))

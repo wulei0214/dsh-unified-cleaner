@@ -39,7 +39,7 @@ function apiCtx(config, services = {}) {
     inject: (_deps, fn) => fn(ctx),
     tools: { register: (tool) => { tools.set(tool.name, tool); return () => {} } },
   }
-  apply(ctx, config)
+  apply(ctx, config, { allowPermanent: true })
   return { ctx, tools }
 }
 
@@ -55,7 +55,7 @@ test('trashBatch 异步永久删除将不存在路径计入 skipped，真正删�
   assert.equal(fs.existsSync(file), false)
 })
 
-test('预演计划绑定删除方式：模式变化拒绝且不烧掉计划，改回后可执行', async () => {
+test('旧版计划仍绑定删除方式：模式变化拒绝且不烧掉计划，改回后可执行', async () => {
   const { home, temp } = isolated()
   const target = path.join(home, 'storages', 'session_projcache', 'sessions', '33333333-3333-4333-8333-333333333333.json')
   fs.writeFileSync(target, 'x'.repeat(100))
@@ -69,12 +69,13 @@ test('预演计划绑定删除方式：模式变化拒绝且不烧掉计划，�
   const preview = await actions.cache({ dryRun: true, include: ['projCache'] })
   assert.ok(preview.planId)
   assert.equal(preview.candidates.length, 1)
-  await actions.setMode({ deletion: 'recycle' })
+  // 面板已无模式切换；直接改变底层配置模拟旧计划与当前模式不一致
+  cfg.deletion = 'recycle'
   const blocked = await actions.cache({ dryRun: false, confirm: true, planId: preview.planId, include: ['projCache'] })
   assert.equal(blocked.ok, false)
   assert.equal(blocked.error, 'mode-changed')
   assert.equal(fs.existsSync(target), true)
-  await actions.setMode({ deletion: 'permanent', confirmText: '永久删除' })
+  cfg.deletion = 'permanent'
   const done = await actions.cache({ dryRun: false, confirm: true, planId: preview.planId, include: ['projCache'] })
   assert.equal(done.dryRun, false)
   assert.deepEqual(done.deleted, [target])

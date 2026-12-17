@@ -48,7 +48,6 @@ window.__ModuleLoader__.load({
       history: (limit = 20) => apiFetch(`/api/unified-cleaner/status?history=1&limit=${limit}`),
       restore: (opId) => apiFetch(`/api/unified-cleaner/status?restore=${encodeURIComponent(opId)}`),
       overview: () => apiFetch('/api/unified-cleaner/status?overview=1'),
-      mode: (payload) => jsonPost('/api/unified-cleaner/mode', payload),
     }
 
     const S = {
@@ -147,7 +146,7 @@ window.__ModuleLoader__.load({
       if (r.existed===false && ((r.projRows??0)>0 || (r.wsRefs??0)>0)) {
         return `已清理关联缓存（磁盘本无目录）projRows=${r.projRows??0} · wsRefs=${r.wsRefs??0}`
       }
-      const mode=r.deletion==='permanent'?'已永久删除（不可恢复）':'已移入回收站（仍占用磁盘）'
+      const mode='已移入回收站（仍占用磁盘）'
       const errors=[...(r.failed??[]),...(r.tempSweepErrors??[]),...(r.registryErrors??[])]
       const skipped=(r.skipped?.length??0)+(r.missingFromScan?.length??0)+(r.skippedByPlan?.length??0)
       const reason=errors.map(f=>f.error).filter(Boolean).slice(0,3).join('；')
@@ -172,8 +171,8 @@ window.__ModuleLoader__.load({
         })
     }
 
-    function modeText(plan) {
-      return plan?.deletion==='permanent'?'永久删除，不可撤销':'移入系统回收站，关联信息需另行核对'
+    function modeText() {
+      return '移入系统回收站，关联信息需另行核对'
     }
 
     function Checks({report}) {
@@ -371,7 +370,7 @@ window.__ModuleLoader__.load({
             ? h('span', { style: S.note },
                 `已按「只看已归档」过滤，另有 ${data.summary.archivedHidden} 个未归档会话未显示`)
             : null,
-          h(Btn, { onClick: load, disabled: busy }, busy ? '加载中…' : '刷新'),
+          h(Btn, { onClick: load, disabled: busy }, busy ? '加载中' : '刷新'),
           // D6：明确显示「仅显示前 N 个（共 M 个）」并提供加载全部
           data && data.truncated
             ? h('span', { style: { ...S.note, color: 'var(--dsw-alias-text-danger,#b3261e)' } },
@@ -675,7 +674,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.note }, '孤儿投影缓存行（对应会话已不存在）可单独清理；请求图片与过期 DSH 临时目录折叠在「更多缓存」。'),
         // P1-1：孤儿投影缓存行独立计数 + 独立清理按钮
         h('div', { style: S.row },
-          h(Btn, { onClick: scanOrphans, disabled: busy }, busy ? '扫描中…' : '扫描孤儿投影缓存行'),
+          h(Btn, { onClick: scanOrphans, disabled: busy }, busy ? '扫描中' : '扫描孤儿投影缓存行'),
           orphanReport?.planId && !orphanBlockers && orphanCount > 0 && !confirmClean
             ? h(Btn, {
                 danger: true,
@@ -692,7 +691,7 @@ window.__ModuleLoader__.load({
           ? h('div', { style: S.row },
               h('span', { style: S.note },
                 `确认清理 ${orphanCount} 项孤儿投影缓存行（约 ${orphanReport?.summary?.humanBytes ?? '0 B'}）？${modeText(orphanReport)}。`),
-              h(Btn, { danger: true, onClick: cleanOrphans, disabled: busy }, busy ? '清理中…' : '确认清理'),
+              h(Btn, { danger: true, onClick: cleanOrphans, disabled: busy }, busy ? '清理中' : '确认清理'),
               h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
             )
           : null,
@@ -709,7 +708,7 @@ window.__ModuleLoader__.load({
                 h('label', { style: { ...S.note, display: 'flex', gap: 4, alignItems: 'center' } },
                   h('input', { type: 'checkbox', checked: includeMore.tempDirs, onChange: (e) => setIncludeMore({ ...includeMore, tempDirs: e.target.checked }) }),
                   '过期 DSH 临时目录'),
-                h(Btn, { onClick: scanMore, disabled: busy }, busy ? '扫描中…' : '扫描所选项'),
+                h(Btn, { onClick: scanMore, disabled: busy }, busy ? '扫描中' : '扫描所选项'),
               ),
               h(Checks, { report }),
               report?.planId && !report.blockers?.length && report.summary?.items > 0 && !confirmClean
@@ -723,7 +722,7 @@ window.__ModuleLoader__.load({
                 ? h('div', { style: S.row },
                     h('span', { style: S.note },
                       `确认清理 ${report?.summary?.items ?? '?'} 项缓存（约 ${report?.summary?.humanBytes ?? '0 B'}）？${modeText(report)}。`),
-                    h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
+                    h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中' : '确认清理'),
                     h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
                   )
                 : null,
@@ -775,7 +774,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.sectionTitle }, '工作区临时文件卫生'),
         h('div', { style: S.note }, '只盘点草稿夹内的临时文件，分「可删除 / 待确认 / 禁止删除」。默认只盘点。'),
         h('div', { style: S.row },
-          h(Btn, { onClick: () => scan(detailLimit), disabled: busy }, busy ? '扫描中…' : '扫描工作区'),
+          h(Btn, { onClick: () => scan(detailLimit), disabled: busy }, busy ? '扫描中' : '扫描工作区'),
           report?.planId && !report.blockers?.length && report.mode === 'trash' && totalDeletable > 0 && report?.dryRun === true && !confirmClean
             ? h(Btn, { danger: true, onClick: () => setConfirmClean(true), disabled: busy },
                 `清理 ${totalDeletable} 项 · ${report.summary.humanBytes}`)
@@ -786,7 +785,7 @@ window.__ModuleLoader__.load({
           ? h('div', { style: S.row },
               h('span', { style: S.note },
                 `确认清理 ${totalDeletable} 项草稿临文件？${modeText(report)}。`),
-              h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中…' : '确认清理'),
+              h(Btn, { danger: true, onClick: clean, disabled: busy }, busy ? '清理中' : '确认清理'),
               h(Btn, { onClick: () => setConfirmClean(false), disabled: busy }, '取消'),
             )
           : null,
@@ -867,7 +866,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.note },
           '记录只追加、不写文件内容。文件可从系统回收站还原；工作区归属与归档/置顶需按记录人工核对。'),
         h('div', { style: S.row },
-          h(Btn, { onClick: load, disabled: busy }, busy ? '读取中…' : '读取最近记录'),
+          h(Btn, { onClick: load, disabled: busy }, busy ? '读取中' : '读取最近记录'),
         ),
         msg ? h('div', { style: S.note }, msg) : null,
         details.length?h('pre',{style:S.pre},details.join('\n')):null,
@@ -894,7 +893,7 @@ window.__ModuleLoader__.load({
                         r.result === 'ok' ? '成功' : r.result === 'partial' ? '部分失败/未完成'
                           : r.result === 'cancelled' ? '已取消' : (r.result ?? '-')),
                       h('td', { style: S.td },
-                        h(Btn,{onClick:()=>setDetails([r.opId,r.mode==='permanent'?'永久删除':'移入回收站',bytes(r.bytes),...r.paths,...(r.failedPaths??[]),...(r.failedIds??[]),...(r.workspaceSnapshot??[]).map(x=>JSON.stringify(x))])},'详情'),
+                        h(Btn,{onClick:()=>setDetails([r.opId,r.mode==='permanent'?'旧版永久删除':'移入回收站',bytes(r.bytes),...r.paths,...(r.failedPaths??[]),...(r.failedIds??[]),...(r.workspaceSnapshot??[]).map(x=>JSON.stringify(x))])},'详情'),
                         (r.failedIds?.length||r.failedPaths?.length)?h(Btn,{disabled:busy,onClick:()=>retryFailed(r)},'预演失败项'):null,
                         h(Btn, { onClick: () => check(r.opId), disabled: busy }, '恢复检查')),
                     ))),
@@ -943,7 +942,7 @@ window.__ModuleLoader__.load({
       return h('div', { style: S.section },
         h('div', { style: S.sectionTitle }, '回收站'),
         h('div', { style: S.note },
-          '仅回收站模式下成功移动的文件可在这里查找。'),
+          '成功移入回收站的文件可在这里查找。'),
         h('div', {
           style: {
             ...S.note,
@@ -956,11 +955,11 @@ window.__ModuleLoader__.load({
         },
           '⚠ 清空回收站会删除「整个系统回收站」的全部内容——包括你手动删除的其他文件，不只是本插件删的；且不可撤销。'),
         h('div', { style: S.row },
-          h(Btn, { onClick: probe, disabled: busy }, busy ? '…' : '查看回收站'),
+          h(Btn, { onClick: probe, disabled: busy }, busy ? '读取中' : '查看回收站'),
           h(Btn, { onClick: () => API.recycleBin({ open: true }).then(r=>setMsg(r.ok?'已请求打开回收站':r.error)).catch(e=>setMsg(e.message)) }, '打开系统回收站'),
           count == null ? null : h('span', { style: S.note }, `当前 ${count} 项`),
           count > 0 && !showDanger && !confirmEmpty
-            ? h(Btn, { onClick: () => setShowDanger(true), disabled: busy }, '高风险操作…')
+            ? h(Btn, { onClick: () => setShowDanger(true), disabled: busy }, '清空回收站')
             : null,
         ),
         showDanger && !confirmEmpty
@@ -985,7 +984,7 @@ window.__ModuleLoader__.load({
         confirmEmpty
           ? h('div', { style: S.row },
               h('span', { style: S.note }, `确认清空全部 ${count ?? '?'} 项？此操作不可撤销。`),
-              h(Btn, { danger: true, onClick: empty, disabled: busy }, busy ? '清空中…' : '确认清空'),
+              h(Btn, { danger: true, onClick: empty, disabled: busy }, busy ? '清空中' : '确认清空'),
               h(Btn, { onClick: () => setConfirmEmpty(false), disabled: busy }, '取消'),
             )
           : null,
@@ -993,31 +992,15 @@ window.__ModuleLoader__.load({
       )
     }
 
-    // R-11：当前模式常驻可见 —— 用户必须随时知道「删除去了哪」「草稿夹会不会真删」。
-    // P2-1：面板删除方式开关（方案 C，内存态，重启回落配置默认）。切换 permanent 需输入确认词。
+    // R-11：删除固定进系统回收站，用户只需知道「草稿夹会不会真删」及当前是否只读。
     function ModeBanner() {
       const [meta, setMeta] = useState(null)
-      const [busy, setBusy] = useState(false)
-      const [confirmMode, setConfirmMode] = useState(false)
-      const [confirmText, setConfirmText] = useState('')
-      const [modeMsg, setModeMsg] = useState('')
-      const refresh = useCallback(() => API.status().then(setMeta).catch(() => setMeta(null)), [])
-      useEffect(() => { refresh() }, [refresh])
-      async function switchMode(deletion) {
-        setBusy(true)
-        try {
-          const payload = deletion === 'permanent' ? { deletion, confirmText: confirmText.trim() } : { deletion }
-          const r = await API.mode(payload)
-          if (r.ok) { setConfirmMode(false); setConfirmText(''); setModeMsg(''); await refresh(); setMeta((m) => ({ ...(m ?? {}), deletion: r.deletion })) }
-          else setModeMsg(r.hint || r.error || '切换删除方式失败')
-        } catch (e) { setModeMsg('切换删除方式失败: ' + e.message) } finally { setBusy(false) }
-      }
+      useEffect(() => { API.status().then(setMeta).catch(() => setMeta(null)) }, [])
       if (!meta) return null
-      const permanent = meta.deletion === 'permanent'
       const readOnly = meta.layout && meta.layout.ok === false
-      const trashDown = !permanent && meta.trashCapability && meta.trashCapability.mode === 'unavailable'
+      const trashDown = meta.trashCapability && meta.trashCapability.mode === 'unavailable'
       const chips = [
-        permanent ? '⚠ 永久删除（不可撤销）' : '删除进系统回收站（可还原）',
+        '删除进系统回收站（可还原）',
         meta.hygieneMode === 'trash' ? '草稿夹：可清理' : '草稿夹：只盘点',
       ]
       if (readOnly) chips.push('只读模式（DSH 布局未验证）')
@@ -1029,34 +1012,14 @@ window.__ModuleLoader__.load({
             fontSize: 11,
             padding: '2px 8px',
             borderRadius: 999,
-            border: '1px solid ' + (permanent || readOnly || trashDown
+            border: '1px solid ' + (readOnly || trashDown
               ? 'var(--dsw-alias-border-danger, #d9534f)'
               : 'var(--dsw-alias-border-subtle, #d0d0d0)'),
-            color: permanent || readOnly || trashDown
+            color: readOnly || trashDown
               ? 'var(--dsw-alias-text-danger, #b3261e)'
               : 'var(--dsw-alias-text-secondary, #666)',
           },
         }, text)),
-        // P2-1：删除方式切换（内存态，重启回落配置默认）
-        modeMsg ? h('span', { style: { ...S.note, color: 'var(--dsw-alias-text-danger, #b3261e)' } }, modeMsg) : null,
-        h('span', { style: { marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' } },
-          h('span', { style: { ...S.note, fontSize: 11 } }, '仅本次运行生效（重启回落配置默认）'),
-          permanent
-            ? h(Btn, { onClick: () => switchMode('recycle'), disabled: busy }, '切回回收站')
-            : h(Btn, { onClick: () => setConfirmMode(true), disabled: busy }, '切换到永久删除…'),
-        ),
-        confirmMode && !permanent
-          ? h('div', { style: { ...S.row, width: '100%' } },
-              h('span', { style: S.note }, '永久删除不可恢复。请输入「永久删除」确认：'),
-              h('input', {
-                value: confirmText, placeholder: '永久删除',
-                onChange: (e) => setConfirmText(e.target.value),
-                style: { ...S.note, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--dsw-alias-border-subtle, #d0d0d0)' },
-              }),
-              h(Btn, { danger: true, disabled: busy || confirmText.trim() !== '永久删除', onClick: () => switchMode('permanent') }, '确认切换'),
-              h(Btn, { onClick: () => { setConfirmMode(false); setConfirmText('') }, disabled: busy }, '取消'),
-            )
-          : null,
       )
     }
 
@@ -1087,7 +1050,7 @@ window.__ModuleLoader__.load({
         h('div', { style: S.section },
           h('div', { style: S.sectionTitle }, '清理概览'),
           h('div', { style: S.row },
-            h(Btn, { onClick: refreshOverview, disabled: ovBusy }, ovBusy ? '统计中…' : '刷新概览'),
+            h(Btn, { onClick: refreshOverview, disabled: ovBusy }, ovBusy ? '统计中' : '刷新概览'),
             ov?.scannedAt
               ? h('span', { style: S.note }, `统计于 ${new Date(ov.scannedAt).toLocaleTimeString()}`)
               : h('span', { style: S.note }, '点一下统计各区块可清理的数据量'),

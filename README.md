@@ -90,8 +90,8 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
   模型带 `dryRun:false + confirm:true + planId` 也会得到 `model-confirm-required`，需在面板确认或改配置。
 - **`session.requireExplicitConfirm` 目前不生效**：无论它设成什么，主路径都要求 `dryRun:false` + `confirm:true` + `planId` 三件齐备。字段保留是为了将来可恢复语义，详见文末「`requireExplicitConfirm` 为何不生效」。
 - `dryRunByDefault` 依然独立生效：不传 `dryRun` 时任何工具都不会删除。
-- 预演与执行之间删除方式改变会返回 `mode-changed`；预演后目标或关联缓存变化返回
-  `plan-changed`，两种情况都需重新预演，不会烧掉未执行成功的计划。
+- 预演后目标或关联缓存变化返回 `plan-changed`，需重新预演，不会烧掉未执行成功的计划。
+- **删除固定进系统回收站**：面板不再提供永久删除切换，旧配置里的 `deletion: permanent` 也会被忽略。回收站不可用时拒绝执行。
 
 ### 清空回收站需要用户在场
 
@@ -108,7 +108,6 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 - id: unified-cleaner
   name: 'dsh-unified-cleaner'
   config:
-    deletion: recycle              # recycle（回收站）| permanent
     dryRunByDefault: true
     session:
       allowModelPurge: false         # 模型默认只能预演会话清理
@@ -142,13 +141,13 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 - 草稿目录只接受单段目录名；越界、盘符、符号链接/目录联接一律拒绝
 - 草稿夹内的 `node_modules` / `.git` 在任意层级都受保护（不参与盘点，更不会被删）
 - 清空回收站默认不允许模型触发，须用户从面板操作
-- 回收站不可用时**拒绝执行**，绝不降级为永久删除
+- 所有删除统一进系统回收站；回收站不可用时**拒绝执行**
 - DSH 布局探测不通过时全局只读（`layout-unverified`）
 
 ## 兼容性
 
 - DSH `>=0.2.2-rc.5 <0.3.1`（本轮针对 0.3.0-rc.2 的真实磁盘布局做了只读核验与离线契约测试）
-- Windows（回收站依赖 `Microsoft.VisualBasic.FileIO`；`permanent` 模式下可跨平台）
+- Windows（回收站依赖 `Microsoft.VisualBasic.FileIO`；其它平台暂不支持删除）
 - 会话/缓存清理直接作用于 DSH 的磁盘布局，升级 DSH 后建议重新核对目录结构
 
 ## 开发
@@ -274,7 +273,7 @@ history:
 - 当前 DSH 会话头没有 `updatedAt`/`archivedAt`：最近使用时间以最新日志文件 mtime 补齐，归档时间暂不可用
 - 旧版无 `origin` 的父子会话不会自动级联；只按显式 `origin:'subagent'` 级联
 - 「推断」归属只影响本插件展示，不改 `workspace.json`
-- Windows 之外没有回收站实现，需要用 `deletion: permanent`
+- Windows 之外没有回收站实现，插件拒绝执行删除
 
 ## License
 

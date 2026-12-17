@@ -88,6 +88,9 @@ const clientSrc = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf
 // 删除按钮不带省略号
 expect(!clientSrc.includes("'删除…'"), 'client: per-row delete button has no ellipsis')
 expect(!clientSrc.includes("'批量删除…'"), 'client: batch delete button has no ellipsis')
+expect(!/busy \? '[^']*…'/.test(clientSrc), 'client: busy button labels have no ellipsis')
+expect(!/'高风险操作…'/.test(clientSrc), 'client: clear recycle bin button has no ellipsis')
+expect(!/切换到永久删除|仅本次运行生效|API\.mode/.test(clientSrc), 'client: no permanent-delete switch or mode API')
 expect(/'删除'\)/.test(clientSrc), 'client: delete button label is 删除')
 
 // 「推断」标签改为可理解文案 + 悬停解释

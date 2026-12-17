@@ -52,29 +52,6 @@ for (const state of [true, 'unknown']) test(`批量执行前子代理变为 ${st
   assert.ok(result.skipped.some(item => item.sessionId === parent))
 })
 
-test('清理等待删除完成期间拒绝切换删除方式', async () => {
-  const { parent } = setup()
-  let entered
-  const started = new Promise(resolve => { entered = resolve })
-  let finish
-  const pending = new Promise(resolve => { finish = resolve })
-  const config = normalizeConfig({ deletion: 'permanent', session: {
-    purgeProjectionCache: false, purgeWorkspaceAccounting: false, sweepTempOutputs: false,
-  } })
-  const actions = createActions(config, {
-    listSnapshots: async () => [{ header: { id: parent } }], isActive: () => false,
-    trashPaths: async () => { entered(); await pending; return { deleted: [], failed: [] } },
-  }, () => [], { probeLayout: () => ({ ok: true }) })
-  const preview = await actions.purgeSession({ sessionId: parent })
-  const running = actions.purgeSession({ sessionId: parent, dryRun: false, confirm: true, planId: preview.planId })
-  await started
-  try {
-    const changed = await actions.setMode({ deletion: 'recycle' })
-    assert.equal(changed.error, 'busy')
-    assert.equal(config.deletion, 'permanent')
-  } finally { finish(); await running }
-})
-
 test('工作区落盘内容损坏必须报告失败且不通知移除', async () => {
   const { home, parent } = setup()
   const file = path.join(home, 'storages', 'workspace.json')
@@ -97,7 +74,7 @@ test('工作区落盘内容损坏必须报告失败且不通知移除', async ()
     tools: { register: tool => { tools.set(tool.name, tool); return () => {} } },
     emit: (name, id) => removed.push({ name, id }),
   }
-  apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true, sweepTempOutputs: false } })
+  apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true, sweepTempOutputs: false } }, { allowPermanent: true })
   const tool = tools.get('unified_session_purge')
   const preview = await tool.execute({ sessionId: parent })
   const result = await tool.execute({ sessionId: parent, dryRun: false, confirm: true, planId: preview.planId })

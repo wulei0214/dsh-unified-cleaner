@@ -49,7 +49,7 @@ test('P2-3：cleanTitle 去控制字符/换行并截断 120 字符', () => {
 
 test('P2-3：单条清理记录含主会话 title、workspaceId 与归档状态（不再 loc:null）', async () => {
   const { ctx, tools } = mkCtx()
-apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true } })
+apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true } }, { allowPermanent: true })
   const purge = tools.unified_session_purge
   const p = await purge.execute({ sessionId: sid, dryRun: false })
   const done = await purge.execute({ sessionId: sid, dryRun: false, confirm: true, planId: p.planId })

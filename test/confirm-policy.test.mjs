@@ -12,7 +12,7 @@ const {apply,normalizeConfig}=await import('../lib/index.js')
 function make(servicesConfig, pluginConfig) {
   const tools={}
   const ctx={tools:{register:(t)=>{tools[t.name]=t;return ()=>{}}},effect:(f)=>f(),inject:(_,f)=>f(ctx),get:(n)=>servicesConfig[n]}
-  apply(ctx,pluginConfig??{})
+  apply(ctx,pluginConfig??{},{allowPermanent:true})
   return tools
 }
 const services={workspaceRegistry:{list:()=>[]},sessionPersistence:{list:async()=>[{header:{id:sid}}]},agents:{get:()=>null}}

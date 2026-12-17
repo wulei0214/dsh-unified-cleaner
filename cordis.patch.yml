@@ -7,7 +7,7 @@
       name: 'dsh-unified-cleaner'
       config:
         # —— 通用安全 ——
-        deletion: recycle            # recycle（回收站）| permanent（永久删除）
+        # 删除固定进系统回收站，不再提供永久删除配置
         dryRunByDefault: true        # 所有破坏性入口先出清单
         tombstoneRetentionDays: 30
 

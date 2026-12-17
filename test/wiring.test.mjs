@@ -107,7 +107,7 @@ expect(Array.isArray(ctx._tools.get('unified_cache_clean').parameters.properties
 expect(ctx._tools.get('unified_workspace_hygiene').parameters.properties.workspacePath?.type === 'string',
   'hygiene: workspacePath is string')
 
-// —— 2) 6 条路由全部注册 ——
+// —— 2) 6 条路由全部注册 ——（不再有永久删除模式切换路由）
 const EXPECTED_ROUTES = [
   '/api/unified-cleaner/status',
   '/api/unified-cleaner/sessions',
@@ -115,7 +115,6 @@ const EXPECTED_ROUTES = [
   '/api/unified-cleaner/cache',
   '/api/unified-cleaner/hygiene',
   '/api/unified-cleaner/recycle-bin',
-  '/api/unified-cleaner/mode',
 ]
 const registeredPaths = (ctx._fetch?.registered ?? []).map((r) => r.path)
 expect(registeredPaths.length === EXPECTED_ROUTES.length,

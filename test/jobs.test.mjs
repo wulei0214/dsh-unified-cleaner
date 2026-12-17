@@ -16,7 +16,7 @@ const services={
   agents:{get:()=>null},
 }
 const ctx={tools:{register:t=>tools[t.name]=t},effect:f=>f(),inject:(_,f)=>f(ctx),get:n=>services[n]}
-apply(ctx,{deletion:'permanent',session:{allowModelPurge:true}})
+apply(ctx,{deletion:'permanent',session:{allowModelPurge:true}},{allowPermanent:true})
 const purge=tools.unified_session_purge
 async function wait(jobId){for(let i=0;i<300;i+=1){const st=jobs.getJob(jobId);if(st&&st.done)return st;await new Promise(r=>setTimeout(r,10))}throw new Error('job timeout')}
 test('批量执行可转后台并拿到结果',async()=>{const p=await purge.execute({sessionIds:ids,dryRun:false});const r=await purge.execute({sessionIds:ids,dryRun:false,confirm:true,planId:p.planId,async:true});assert.match(r.jobId,/^ucj_/);const st=await wait(r.jobId);assert.equal(st.state,'done');assert.equal(st.result.ok,true);assert.equal(st.result.deletedSessions,3)})
