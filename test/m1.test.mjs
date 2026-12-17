@@ -43,8 +43,8 @@ mkSession(OTHER)
 // 快照：root 有 child，child 有 grand
 const snapshots = [
   { header: { id: ROOT, cwd: 'C:\\w', parentSession: undefined } },
-  { header: { id: CHILD, cwd: 'C:\\w', parentSession: ROOT } },
-  { header: { id: GRAND, cwd: 'C:\\w', parentSession: CHILD } },
+  { header: { id: CHILD, cwd: 'C:\\w', origin: 'subagent', parentSession: ROOT } },
+  { header: { id: GRAND, cwd: 'C:\\w', origin: 'subagent', parentSession: CHILD } },
   { header: { id: OTHER, cwd: 'C:\\w' } },
 ]
 
@@ -173,7 +173,7 @@ mkSession(ROOT2)
 mkSession(CHILD2)
 const snap2 = [
   { header: { id: ROOT2 } },
-  { header: { id: CHILD2, parentSession: ROOT2 } },
+  { header: { id: CHILD2, origin: 'subagent', parentSession: ROOT2 } },
 ]
 const notifiedIds = []
 const deps2 = {

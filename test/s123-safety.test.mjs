@@ -85,10 +85,10 @@ const ctx2 = makeCtx([WS])
 plugin.apply(ctx2, { deletion: 'permanent' })
 const cacheTool = ctx2._tools.get('unified_cache_clean')
 
-// 造一个可清理的过期请求图片缓存
-const imgRoot = path.join(home, 'cache', 'attachments', 'request-images', 'aa')
+// 造一个可清理的过期孤儿投影缓存（请求图片缓存现在因归属未验证而只报告）
+const imgRoot = path.join(home, 'storages', 'session_projcache', 'sessions')
 fs.mkdirSync(imgRoot, { recursive: true })
-const imgFile = path.join(imgRoot, 'old.png')
+const imgFile = path.join(imgRoot, '33333333-3333-4333-8333-333333333333.json')
 fs.writeFileSync(imgFile, Buffer.alloc(300))
 const oldT = new Date(Date.now() - 30 * 86400000)
 fs.utimesSync(imgFile, oldT, oldT)

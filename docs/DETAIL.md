@@ -39,7 +39,7 @@
 1. 点「批量删除…」先出预览，显示将删几个、跳过几个，不删任何文件；
 2. 预览确认后才真正执行。
 
-批量执行只处理本批内部形态完整的会话：**运行中的跳过**、非法 id 跳过、批内重复去重。它**不是事务**——中途失败不回滚已删的会话，结果按「成功/失败/跳过」逐条统计返回。
+批量执行只处理本批内部形态完整的会话：**运行中/宿主仍持有 Session 的跳过**、非法 id 跳过、批内重复去重。自动级联只纳入 `origin:'subagent'` 的会话，side/rewind 不会连带删除。它**不是事务**——中途失败不回滚已删的会话，结果按「成功/失败/跳过」逐条统计返回。
 
 工具侧同样支持：`unified_session_purge` 传 `sessionIds` 数组即为批量，传 `sessionId` 为单条。
 
@@ -47,11 +47,11 @@
 
 带过期判断的派生数据回收：
 
-- `cache/attachments/request-images/` 请求图片缓存（按天数）
+- `cache/attachments/request-images/` 请求图片缓存：当前 DSH 按内容哈希两位分桶，插件无法可靠判定归属，只报告 `unverified`，不自动删除
 - 没有对应会话日志的投影缓存行（孤儿 + 按天数）
-- `%TEMP%` 下按前缀白名单的 DSH 临时目录：`dsh-spill-`、`dsh-subprocess-`、`dsh-workspace-changes-`、`dsh-acl-skill-`
+- `%TEMP%` 下按前缀白名单的 DSH 临时目录：`dsh-subprocess-`、`dsh-workspace-changes-`、`dsh-acl-skill-`（每目录独立预算并报告截断）
 
-`dsh-acl-locks`、`dsh-acl-recovery` 永不清理；不做 `dsh-*` 通配。
+`dsh-acl-locks`、`dsh-acl-recovery`、`dsh-spill-*` 永不清理；不做 `dsh-*` 通配。`dsh-spill-*` 由 DSH 自己按文件 mtime、默认 30 天清理。
 
 ## M3 工作区临时文件卫生
 

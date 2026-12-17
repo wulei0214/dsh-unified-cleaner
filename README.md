@@ -43,12 +43,14 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 ### 磁盘缓存清理
 
-- 请求图片缓存（`cache/attachments/request-images`）：只清理**无主**（所属会话已不存在）
-  且过期的条目。持久附件在 `~/.dsh/attachments/v1/<sha256>`，不在清理范围内
+- 请求图片缓存（`cache/attachments/request-images`）：当前 DSH 使用内容哈希前两位分桶，
+  插件拿不到可靠的会话归属，因此扫描只标记 `unverified`、**不自动删除**（由宿主维护）。
+  持久附件在 `~/.dsh/attachments/v1/<sha256>`，不在清理范围内
 - 孤儿投影缓存行（对应会话已不存在）
-- 过期的 DSH 临时目录（按前缀白名单）
+- 过期的 DSH 临时目录（按前缀白名单，每目录独立预算并报告截断）
 
-`dsh-acl-locks`、`dsh-acl-recovery` 永不清理；不做 `dsh-*` 通配。
+`dsh-acl-locks`、`dsh-acl-recovery`、`dsh-spill-*` 永不清理；不做 `dsh-*` 通配。
+`dsh-spill-*` 由 DSH 自己按**文件 mtime、默认 30 天**清理，插件不接管。
 
 ### 工作区临时文件卫生
 
@@ -67,7 +69,7 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 | `unified_cleaner_status` | 显示生效配置与路由注册状态 |
 | `unified_cache_clean` | M2 缓存扫描/清理 |
 | `unified_session_list` | 会话清单（含会话标题，来自投影缓存） |
-| `unified_session_purge` | 会话清理（单条 `sessionId` 或批量 `sessionIds`） |
+| `unified_session_purge` | 会话清理（单条 `sessionId` 或批量 `sessionIds`；模型默认只能预演） |
 | `unified_workspace_hygiene` | 工作区卫生 |
 | `unified_empty_recycle_bin` | 清空回收站 |
 
@@ -84,8 +86,12 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 例外与补充：
 - `unified_empty_recycle_bin` 只认 `confirm: true`，且**默认禁止模型调用**（见下）。
+- **模型会话删除默认只允许预演**：`session.allowModelPurge` 默认 `false`；未显式开启时，
+  模型带 `dryRun:false + confirm:true + planId` 也会得到 `model-confirm-required`，需在面板确认或改配置。
 - **`session.requireExplicitConfirm` 目前不生效**：无论它设成什么，主路径都要求 `dryRun:false` + `confirm:true` + `planId` 三件齐备。字段保留是为了将来可恢复语义，详见文末「`requireExplicitConfirm` 为何不生效」。
 - `dryRunByDefault` 依然独立生效：不传 `dryRun` 时任何工具都不会删除。
+- 预演与执行之间删除方式改变会返回 `mode-changed`；预演后目标或关联缓存变化返回
+  `plan-changed`，两种情况都需重新预演，不会烧掉未执行成功的计划。
 
 ### 清空回收站需要用户在场
 
@@ -105,13 +111,16 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
     deletion: recycle              # recycle（回收站）| permanent
     dryRunByDefault: true
     session:
+      allowModelPurge: false         # 模型默认只能预演会话清理
       cascadeSubagents: true
       maxCascadeDepth: 8
       sweepTempOutputs: true
     cache:
-      requestImagesExpireDays: 7
+      requestImagesExpireDays: 7     # 仍保留配置兼容；请求图片分组当前仅报告 unverified
       orphanProjCacheExpireDays: 7
       tempDirsExpireDays: 3
+      tempDirsMaxFiles: 2000
+      tempDirsMaxBytes: 268435456
     recycleBin:
       allowModelEmpty: false         # 模型能否自行清空整个系统回收站（默认否）
 ```
@@ -120,9 +129,10 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 ## 安全边界
 
-- 运行中的会话一律拒绝（预检整棵级联，任一节点活跃就一个文件都不删）
+- 运行中的会话一律拒绝；活跃判定读取宿主 `workspace/session-activity`（turn/job/subagent/schedule），并按未知拒绝仍被宿主 Session 持有的会话
 - 活跃状态**无法确认**同样拒绝（`agents.get` 抛错 → `unknown`），不当作不活跃
-- 会话 ID 必须匹配 `session-<uuid>` / 裸 uuid，路径穿越直接拒绝
+- 会话 ID 必须匹配 `session-<uuid>` / 裸 uuid，路径穿越直接拒绝；两者目录、投影缓存、工作区登记和 Agent 查询均按宿主真实 ID 处理
+- 自动级联只纳入明确 `origin:'subagent'` 的会话；side、rewind、普通 fork 绝不连带删除
 - 删除路径必须落在 `<DSH_HOME>/sessions` 内，符号链接拒删
 - 删除顺序：先日志并逐一验证删净 → 再投影缓存 → 最后记账
 - 目录删除失败的会话**不碰**它的缓存/记账/临时目录/通知/墓碑（失败隔离）
@@ -137,25 +147,23 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 ## 兼容性
 
-- DSH `>=0.2.2-rc.5 <0.3.0`
+- DSH `>=0.2.2-rc.5 <0.3.1`（本轮针对 0.3.0-rc.2 的真实磁盘布局做了只读核验与离线契约测试）
 - Windows（回收站依赖 `Microsoft.VisualBasic.FileIO`；`permanent` 模式下可跨平台）
 - 会话/缓存清理直接作用于 DSH 的磁盘布局，升级 DSH 后建议重新核对目录结构
 
 ## 开发
 
 ```bash
-npm test        # 13 套测试
+npm test        # 47 个测试文件
 ```
 
 测试可在任意环境运行：**不需要** `DSH_HOME`、不需要本机装过插件。每个测试自建临时
 `DSH_HOME` 夹具；`projectkey.test.mjs` 的真实工作区覆盖段在未设置 `DSH_HOME` 时输出
 `SKIP` 而不中断。CI 见 `.github/workflows/ci.yml`（windows-latest × Node 20/22）。
 
-> **一处例外**：`trash.test.mjs` 的中文路径用例会把一个很小的临时文件**真实移入系统
-> 回收站**。这是刻意的——它专门守护 PowerShell stdin 的编码（GB2312 会把中文路径解码
-> 成乱码导致删不掉），改成 `permanent: true` 就绕开了 PowerShell、测不到该缺陷。
-> 测试残留带唯一目录名便于识别；测试**不会**调用插件的 `emptyRecycleBin()`
-> （那会清空用户整个回收站）。其余测试只在临时目录里操作。
+> 真实回收站用例：`trash.test.mjs` 的中文路径用例默认 **SKIP**，不会让日常 `npm test`
+> 往系统回收站放文件；需要真机验证时显式设置 `DSH_CLEANER_REAL_TRASH_TEST=1` 再运行。
+> 测试**不会**调用插件的 `emptyRecycleBin()`（那会清空用户整个回收站）。
 
 测试清单：
 
@@ -167,13 +175,15 @@ npm test        # 13 套测试
 | `routes.test.mjs` | 7 条 fetch 路由注册与 dispose |
 | `projectkey.test.mjs` | projectKey 编码规则 + 仓库内 fixture + 真实环境可选段 |
 | `batch.test.mjs` | 批内去重、运行中/非法 id 跳过、**批量只调用一次删除**（P-1） |
-| `trash.test.mjs` | 小批量 + 84001 字符长路径（stdin 传递）+ **中文路径真实回收站** |
+| `trash.test.mjs` | 异步/同步永久删除、缺失路径 skipped；中文路径真实回收站用例默认门控 |
 | `config.test.mjs` | enabled/confirm 门禁、墓碑过滤、前缀透传、freedBytes |
 | `wiring.test.mjs` | 入口装配：6 工具 + 6 路由 + 工具/路由一致性 + 禁用 + 工作区解析（T1） |
 | `d2-report.test.mjs` | 删除失败不显示「已删除」：分类契约 + render 文本（D2） |
 | `d34-tombstone.test.mjs` | 仅缓存会话清理后消失（D3）、旧删除记录补时间戳（D4） |
 | `s123-safety.test.mjs` | 工作区路径校验（S1）、缓存清理需确认（S2）、模型禁止清空回收站（S3） |
 | `d5d6p3.test.mjs` | 不存在路径进 skipped（D5）、列表截断与加载全部（D6）、清扫只读文件头+递归（P-3） |
+| `dsh-0.3-contract.test.mjs` | 裸 UUID 子代理、side/rewind 隔离、spill 保护、宿主 waterfall 活跃判定 |
+| `review-hardening.test.mjs` | 计划删除方式绑定、删除前指纹、级联跳过、历史重试路径、模型闸门、工具 render |
 
 目录：
 
@@ -260,6 +270,9 @@ history:
 ## 已知限制
 
 - 投影缓存与日志没有公开删除 API，直接操作磁盘布局
+- `request-images` 归属信息不足时只报告不删除；`dsh-spill-*` 由 DSH 自己按 30 天策略清理
+- 当前 DSH 会话头没有 `updatedAt`/`archivedAt`：最近使用时间以最新日志文件 mtime 补齐，归档时间暂不可用
+- 旧版无 `origin` 的父子会话不会自动级联；只按显式 `origin:'subagent'` 级联
 - 「推断」归属只影响本插件展示，不改 `workspace.json`
 - Windows 之外没有回收站实现，需要用 `deletion: permanent`
 

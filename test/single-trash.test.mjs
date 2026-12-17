@@ -29,8 +29,8 @@ test('单条清理只起一次 trashPaths 调用，且一次传入全部计划�
   const deps = {
     listSnapshots: async () => [
       { header: { id: root } },
-      { header: { id: c1, parentSession: root } },
-      { header: { id: c2, parentSession: c1 } },
+      { header: { id: c1, origin: 'subagent', parentSession: root } },
+      { header: { id: c2, origin: 'subagent', parentSession: c1 } },
     ],
     isActive: () => false,
     trashPaths: async (paths) => {
@@ -63,8 +63,8 @@ test('合并调用失败时按目录归因，失败项不清理关联数据（R-
   const deps = {
     listSnapshots: async () => [
       { header: { id: root } },
-      { header: { id: c1, parentSession: root } },
-      { header: { id: c2, parentSession: c1 } },
+      { header: { id: c1, origin: 'subagent', parentSession: root } },
+      { header: { id: c2, origin: 'subagent', parentSession: c1 } },
     ],
     isActive: () => false,
     trashPaths: async (paths) => {

@@ -10,7 +10,7 @@ const [a,b,c]=[1,2,3].map(n=>`session-12345678-1111-4111-8111-00000000000${n}`)
 const dir=id=>path.join(home,'sessions','proj',id)
 for(const id of [a,b]){fs.mkdirSync(dir(id),{recursive:true});fs.writeFileSync(path.join(dir(id),'a'),id===a?'aaa':'bb')}
 const calls=[]
-const deps={listSnapshots:async()=>[{header:{id:a}},{header:{id:b,parentSession:a}}],isActive:()=>false,recordTombstone:ids=>calls.push(...ids),notifyRemoved:id=>calls.push(id),detachWorkspace:id=>calls.push(id),purgeProjCacheRow:id=>calls.push(id),sweepTempOutputs:ids=>calls.push(...ids),trashPaths:paths=>({deleted:[],failed:paths.map(path=>({path,error:'locked'}))})}
+const deps={listSnapshots:async()=>[{header:{id:a}},{header:{id:b,origin:'subagent',parentSession:a}}],isActive:()=>false,recordTombstone:ids=>calls.push(...ids),notifyRemoved:id=>calls.push(id),detachWorkspace:id=>calls.push(id),purgeProjCacheRow:id=>calls.push(id),sweepTempOutputs:ids=>calls.push(...ids),trashPaths:paths=>({deleted:[],failed:paths.map(path=>({path,error:'locked'}))})}
 const opts={cascadeSubagents:true,maxCascadeDepth:8,dryRun:false,purgeProjectionCache:true,purgeWorkspaceAccounting:true,sweepTempOutputs:true}
 test('无目标不触发关联处理',async()=>{calls.length=0;await purgeSession(c,deps,opts);assert.deepEqual(calls,[])})
 test('失败不清理临时目录',async()=>{calls.length=0;await purgeSession(a,deps,opts);assert.deepEqual(calls,[])})

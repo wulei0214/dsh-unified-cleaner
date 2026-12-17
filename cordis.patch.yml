@@ -14,6 +14,7 @@
         # —— M1 会话深度清理 ——
         session:
           enabled: true
+          allowModelPurge: false     # 模型默认只能预演会话清理；true 才允许 planId+confirm 直接执行
           # @deprecated 恒不生效（0.10.0 起主路径恒要求 dryRun:false + confirm:true + planId），
           # 仅保留字段以兼容既有配置；不再支持设为 false 关闭确认。
           requireExplicitConfirm: true
@@ -31,8 +32,9 @@
           requestImagesExpireDays: 7
           orphanProjCacheExpireDays: 7
           tempDirsExpireDays: 3
+          tempDirsMaxFiles: 2000
+          tempDirsMaxBytes: 268435456
           tempDirPrefixes:
-            - dsh-spill-
             - dsh-subprocess-
             - dsh-workspace-changes-
             - dsh-acl-skill-

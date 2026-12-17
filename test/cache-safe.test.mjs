@@ -17,4 +17,4 @@ test('读不到会话时孤儿投影不清理',()=>assert.equal(scanCache(normal
 test('读不到会话时请求图片不清理',()=>assert.equal(scanCache(normalizeConfig({}),{existingIds:ids}).groups.find(g=>g.key==='requestImages').items.length,0))
 test('分组标记未验证',()=>assert.equal(scanCache(normalizeConfig({}),{existingIds:ids}).groups.find(g=>g.key==='projCache').unverified,true))
 test('能枚举时正常识别孤儿',()=>{const ok=new Set();ok.errors=[];assert.equal(scanCache(normalizeConfig({}),{existingIds:ok}).groups.find(g=>g.key==='projCache').items.length,1)})
-test('未验证时执行删除零动作',()=>{const r=purgeCache(normalizeConfig({deletion:'permanent'}),{existingIds:ids,dryRun:false});assert.equal(r.deleted.length,0);assert.ok(fs.existsSync(path.join(home,'cache','attachments','request-images','zz','x.png')))})
+test('未验证时执行删除零动作',async()=>{const r=await purgeCache(normalizeConfig({deletion:'permanent'}),{existingIds:ids,dryRun:false});assert.equal(r.deleted.length,0);assert.ok(fs.existsSync(path.join(home,'cache','attachments','request-images','zz','x.png')))})

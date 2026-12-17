@@ -17,7 +17,7 @@ function setup() {
  fs.writeFileSync(path.join(home,'storages','workspace.json'),JSON.stringify(workspace))
  const tools={},services={sessionPersistence:{list:async()=>[{header:{id}}]},agents:{get:()=>null},workspaceRegistry:{list:()=>[{path:ws}]}}
  const ctx={get:k=>services[k],effect:f=>f(),inject:(_,f)=>f(ctx),tools:{register:t=>tools[t.name]=t}}
- apply(ctx,{deletion:'permanent',hygiene:{mode:'trash'}})
+apply(ctx,{deletion:'permanent',session:{allowModelPurge:true},hygiene:{mode:'trash'}})
  const run=planId=>tools.unified_session_purge.execute({sessionId:id,dryRun:!planId,confirm:!!planId,planId})
  return {home,id,tmp,ws,dir,run,tools}
 }

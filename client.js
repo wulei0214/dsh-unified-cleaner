@@ -13,63 +13,42 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useCallback } = React
 
+    async function apiFetch(url, init) {
+      const response = await fetch(url, init)
+      const text = await response.text()
+      let data = null
+      try {
+        data = text ? JSON.parse(text) : null
+      } catch {
+        throw new Error(`HTTP ${response.status}`)
+      }
+      if (!response.ok) throw new Error(data?.hint || data?.error || `HTTP ${response.status}`)
+      return data
+    }
+    const jsonPost = (url, payload) => apiFetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
     const API = {
-      status: () => fetch('/api/unified-cleaner/status').then((r) => r.json()),
+      status: () => apiFetch('/api/unified-cleaner/status'),
       // D6：默认只取前 300 行用于初始加载；需要全部时显式传 limit（见 SessionSection
-// 的「加载全部」）。后端返回 truncated 字段，面板据此提示。
+      // 的「加载全部」）。后端返回 truncated 字段，面板据此提示。
       sessions: (onlyArchived, limit = 300) =>
-        fetch(`/api/unified-cleaner/sessions?onlyArchived=${onlyArchived ? 1 : 0}&limit=${limit}`).then((r) => r.json()),
-      preview: (kind, body) =>
-        fetch(`/api/unified-cleaner/${kind}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        }).then((r) => r.json()),
-      purge: (payload) =>
-        fetch('/api/unified-cleaner/session/purge', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then((r) => r.json()),
-      cache: (payload) =>
-        fetch('/api/unified-cleaner/cache', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then((r) => r.json()),
-      hygiene: (payload) =>
-        fetch('/api/unified-cleaner/hygiene', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then((r) => r.json()),
-      recycleBin: (payload) =>
-        fetch('/api/unified-cleaner/recycle-bin', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then((r) => r.json()),
+        apiFetch(`/api/unified-cleaner/sessions?onlyArchived=${onlyArchived ? 1 : 0}&limit=${limit}`),
+      preview: (kind, body) => jsonPost(`/api/unified-cleaner/${kind}`, body),
+      purge: (payload) => jsonPost('/api/unified-cleaner/session/purge', payload),
+      cache: (payload) => jsonPost('/api/unified-cleaner/cache', payload),
+      hygiene: (payload) => jsonPost('/api/unified-cleaner/hygiene', payload),
+      recycleBin: (payload) => jsonPost('/api/unified-cleaner/recycle-bin', payload),
       // R-13/R-17：后台任务轮询与停止
-      job: (jobId) =>
-        fetch(`/api/unified-cleaner/status?jobId=${encodeURIComponent(jobId)}`).then((r) => r.json()),
-      cancelJob: (jobId) =>
-        fetch('/api/unified-cleaner/session/purge', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ cancel: jobId }),
-        }).then((r) => r.json()),
+      job: (jobId) => apiFetch(`/api/unified-cleaner/status?jobId=${encodeURIComponent(jobId)}`),
+      cancelJob: (jobId) => jsonPost('/api/unified-cleaner/session/purge', { cancel: jobId }),
       // R-08：清理记录与恢复检查（共用状态通道）
-      history: (limit = 20) =>
-        fetch(`/api/unified-cleaner/status?history=1&limit=${limit}`).then((r) => r.json()),
-      restore: (opId) =>
-        fetch(`/api/unified-cleaner/status?restore=${encodeURIComponent(opId)}`).then((r) => r.json()),
-      overview: () => fetch('/api/unified-cleaner/status?overview=1').then((r) => r.json()),
-      mode: (payload) =>
-        fetch('/api/unified-cleaner/mode', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).then((r) => r.json()),
+      history: (limit = 20) => apiFetch(`/api/unified-cleaner/status?history=1&limit=${limit}`),
+      restore: (opId) => apiFetch(`/api/unified-cleaner/status?restore=${encodeURIComponent(opId)}`),
+      overview: () => apiFetch('/api/unified-cleaner/status?overview=1'),
+      mode: (payload) => jsonPost('/api/unified-cleaner/mode', payload),
     }
 
     const S = {
@@ -751,7 +730,8 @@ window.__ModuleLoader__.load({
               report
                 ? h('div', null,
                     (report.groups || []).map((g) => h('div', { key: g.key, style: S.row },
-                      h('span', { style: { ...S.note, minWidth: 200 } }, `${g.label}: ${g.items?.length || 0} 项`),
+                      h('span', { style: { ...S.note, minWidth: 200 } },
+                        g.unverified ? `${g.label}: 未验证（无可靠归属，不自动清理）` : `${g.label}: ${g.items?.length || 0} 项`),
                     )),
                   )
                 : null,
@@ -911,7 +891,8 @@ window.__ModuleLoader__.load({
                       h('td', { style: S.td }, kindLabel[r.kind] ?? r.kind ?? '-'),
                       h('td', { style: S.td }, `${r.paths?.length ?? 0} 项`),
                       h('td', { style: S.td },
-                        r.result === 'ok' ? '成功' : r.result === 'partial' ? '部分失败' : (r.result ?? '-')),
+                        r.result === 'ok' ? '成功' : r.result === 'partial' ? '部分失败/未完成'
+                          : r.result === 'cancelled' ? '已取消' : (r.result ?? '-')),
                       h('td', { style: S.td },
                         h(Btn,{onClick:()=>setDetails([r.opId,r.mode==='permanent'?'永久删除':'移入回收站',bytes(r.bytes),...r.paths,...(r.failedPaths??[]),...(r.failedIds??[]),...(r.workspaceSnapshot??[]).map(x=>JSON.stringify(x))])},'详情'),
                         (r.failedIds?.length||r.failedPaths?.length)?h(Btn,{disabled:busy,onClick:()=>retryFailed(r)},'预演失败项'):null,
@@ -934,7 +915,11 @@ window.__ModuleLoader__.load({
       const [showDanger, setShowDanger] = useState(false)
       async function probe() {
         setBusy(true)
-        try { const r = await API.recycleBin({}); setCount(r.items) }
+        try {
+          const r = await API.recycleBin({})
+          if (r.ok === false) setMsg('查询失败: ' + (r.hint || r.error || '回收站不可用'))
+          else setCount(r.items)
+        }
         catch (e) { setMsg('查询失败: ' + e.message) }
         finally { setBusy(false) }
       }
@@ -1015,15 +1000,17 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [confirmMode, setConfirmMode] = useState(false)
       const [confirmText, setConfirmText] = useState('')
+      const [modeMsg, setModeMsg] = useState('')
       const refresh = useCallback(() => API.status().then(setMeta).catch(() => setMeta(null)), [])
       useEffect(() => { refresh() }, [refresh])
       async function switchMode(deletion) {
         setBusy(true)
         try {
-          const payload = deletion === 'permanent' ? { deletion, confirmText } : { deletion }
+          const payload = deletion === 'permanent' ? { deletion, confirmText: confirmText.trim() } : { deletion }
           const r = await API.mode(payload)
-          if (r.ok) { setConfirmMode(false); setConfirmText(''); await refresh(); setMeta((m) => ({ ...(m ?? {}), deletion: r.deletion })) }
-        } catch (e) { /* ignore */ } finally { setBusy(false) }
+          if (r.ok) { setConfirmMode(false); setConfirmText(''); setModeMsg(''); await refresh(); setMeta((m) => ({ ...(m ?? {}), deletion: r.deletion })) }
+          else setModeMsg(r.hint || r.error || '切换删除方式失败')
+        } catch (e) { setModeMsg('切换删除方式失败: ' + e.message) } finally { setBusy(false) }
       }
       if (!meta) return null
       const permanent = meta.deletion === 'permanent'
@@ -1051,6 +1038,7 @@ window.__ModuleLoader__.load({
           },
         }, text)),
         // P2-1：删除方式切换（内存态，重启回落配置默认）
+        modeMsg ? h('span', { style: { ...S.note, color: 'var(--dsw-alias-text-danger, #b3261e)' } }, modeMsg) : null,
         h('span', { style: { marginLeft: 'auto', display: 'flex', gap: 6, alignItems: 'center' } },
           h('span', { style: { ...S.note, fontSize: 11 } }, '仅本次运行生效（重启回落配置默认）'),
           permanent

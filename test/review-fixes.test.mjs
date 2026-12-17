@@ -29,7 +29,7 @@ function ctxWith(headers) {
     agents: { get: () => null },
   }
   const ctx = { tools: { register: (t) => (tools[t.name] = t) }, effect: (f) => f(), inject: (_, f) => f(ctx), get: (n) => services[n] }
-  apply(ctx, { deletion: 'permanent' })
+apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true } })
   return tools
 }
 
@@ -58,11 +58,11 @@ test('临时目录：名字可证归属但内容提到别的现存会话 → 冲
     return dir
   }
   // 名字带 A、内容同时提到 B：汇总报告引用多个会话的典型场景
-  const conflictDir = mk(`dsh-spill-${a}`, `汇总：${a} 与 ${b}`)
+  const conflictDir = mk(`dsh-subprocess-${a}`, `汇总：${a} 与 ${b}`)
   // 名字不带任何会话 id、内容同时提到 A 和 B：同样禁删，而不是进待确认
-  const contentOnlyDir = mk(`dsh-spill-mixed-${uuid()}`, `${a} ... ${b}`)
+  const contentOnlyDir = mk(`dsh-subprocess-mixed-${uuid()}`, `${a} ... ${b}`)
   // 对照：名字带 A、内容只提到 A，应正常清扫
-  const ownDir = mk(`dsh-spill-${a}-own`, `${a}`)
+  const ownDir = mk(`dsh-subprocess-${a}-own`, `${a}`)
   try {
     const purge = ctxWith([a, b]).unified_session_purge
     const preview = await purge.execute({ sessionId: a, dryRun: false })

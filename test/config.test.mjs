@@ -26,8 +26,8 @@ const sid = (n) => `session-${String(n).padStart(8, '0')}-1111-4111-8111-${Strin
 const R = sid(1), C = sid(2), G = sid(3)
 const snaps = [
   { header: { id: R } },
-  { header: { id: C, parentSession: R } },
-  { header: { id: G, parentSession: C } },
+  { header: { id: C, origin: 'subagent', parentSession: R } },
+  { header: { id: G, origin: 'subagent', parentSession: C } },
 ]
 const d1 = m1.computeCascade(snaps, R, 1)
 expect(d1.included.length === 1 && d1.included[0] === R, 'P2-2: maxDepth=1 = root only')
@@ -152,14 +152,14 @@ expect(
 
 // —— P2-4：purgeCache 返回 freedBytes（按实际删除累加）——
 const { purgeCache } = await import(new URL('../lib/m2-cache.js', import.meta.url).href)
-const imgRoot = path.join(home, 'cache/attachments/request-images/aa')
+const imgRoot = path.join(home, 'storages/session_projcache/sessions')
 fs.mkdirSync(imgRoot, { recursive: true })
-const oldFile = path.join(imgRoot, 'old')
+const oldFile = path.join(imgRoot, '33333333-3333-4333-8333-333333333333.json')
 fs.writeFileSync(oldFile, Buffer.alloc(500))
 const t = new Date(Date.now() - 30 * 86400000)
 fs.utimesSync(oldFile, t, t)
 const cfgPerm = normalizeConfig({ deletion: 'permanent' })
-const cacheRes = purgeCache(cfgPerm, { existingIds: new Set(), dryRun: false })
+const cacheRes = await purgeCache(cfgPerm, { existingIds: new Set(), dryRun: false })
 expect(cacheRes.freedBytes === 500, `P2-4: freedBytes from actually deleted items (got ${cacheRes.freedBytes})`)
 expect(cacheRes.humanFreedBytes === '500 B', `P2-4: humanFreedBytes (got ${cacheRes.humanFreedBytes})`)
 

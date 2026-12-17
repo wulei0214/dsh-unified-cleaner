@@ -25,7 +25,7 @@ test('scanOrphanProjCache 已导出', () => {
   assert.equal(typeof scanOrphanProjCache, 'function')
 })
 
-test('include:[\'projCache\'] 只清孤儿投影缓存行，不动请求图片与临时目录', () => {
+test('include:[\'projCache\'] 只清孤儿投影缓存行，不动请求图片与临时目录', async () => {
   const old = new Date(Date.now() - 40 * 86400000)
   // 孤儿投影缓存行（应当被清）
   const orphan = path.join(home, 'storages/session_projcache/sessions/22222222-2222-4222-8222-222222222222.json')
@@ -44,9 +44,9 @@ test('include:[\'projCache\'] 只清孤儿投影缓存行，不动请求图片�
 
   const cfg = normalizeConfig({ deletion: 'permanent' })
   const existing = new Set(['session-11111111-1111-4111-8111-111111111111'])
-  const res = purgeCache(cfg, { existingIds: existing, include: ['projCache'], dryRun: true })
+  const res = await purgeCache(cfg, { existingIds: existing, include: ['projCache'], dryRun: true })
   assert.deepEqual(res.groups.map((g) => g.key), ['projCache'])
-  const plan = purgeCache(cfg, { existingIds: existing, include: ['projCache'], dryRun: false })
+  const plan = await purgeCache(cfg, { existingIds: existing, include: ['projCache'], dryRun: false })
 
   assert.ok(!fs.existsSync(orphan), '孤儿投影缓存行应被清理')
   assert.ok(fs.existsSync(owned), '存活会话的投影行不应被动')

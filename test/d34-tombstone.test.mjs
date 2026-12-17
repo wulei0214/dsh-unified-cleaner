@@ -53,7 +53,7 @@ fs.writeFileSync(
 )
 
 const ctx = makeCtx([{ header: { id: CACHE_ONLY } }])
-plugin.apply(ctx, {})
+plugin.apply(ctx, { session: { allowModelPurge: true } })
 
 // 清理前：会话应在列表里
 const beforeList = await ctx._tools.get('unified_session_list').execute({})

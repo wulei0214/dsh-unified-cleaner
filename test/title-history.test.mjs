@@ -31,7 +31,7 @@ function mkCtx() {
   const tools = {}
   const services = {
     workspaceRegistry: { list: () => [{ path: 'F:\\w', title: '项目工作区', sessionIds: [sid, child] }] },
-    sessionPersistence: { list: async () => [{ header: { id: sid } }, { header: { id: child, parentSession: sid } }] },
+    sessionPersistence: { list: async () => [{ header: { id: sid } }, { header: { id: child, origin: 'subagent', parentSession: sid } }] },
     agents: { get: () => null },
   }
   const ctx = { tools: { register: (t) => (tools[t.name] = t) }, effect: (f) => f(), inject: (_d, f) => f(ctx), get: (n) => services[n], emit: () => {}, logger: { warn: () => {} } }
@@ -49,7 +49,7 @@ test('P2-3：cleanTitle 去控制字符/换行并截断 120 字符', () => {
 
 test('P2-3：单条清理记录含主会话 title、workspaceId 与归档状态（不再 loc:null）', async () => {
   const { ctx, tools } = mkCtx()
-  apply(ctx, { deletion: 'permanent' })
+apply(ctx, { deletion: 'permanent', session: { allowModelPurge: true } })
   const purge = tools.unified_session_purge
   const p = await purge.execute({ sessionId: sid, dryRun: false })
   const done = await purge.execute({ sessionId: sid, dryRun: false, confirm: true, planId: p.planId })

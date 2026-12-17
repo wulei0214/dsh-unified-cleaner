@@ -40,8 +40,9 @@ const mk = (name, days) => {
   const t = new Date(Date.now() - days * 86400000)
   fs.utimesSync(p, t, t)
 }
-mk('dsh-spill-old', 10)
-mk('dsh-spill-new', 0)
+mk('dsh-subprocess-old', 10)
+mk('dsh-subprocess-new', 0)
+mk('dsh-spill-ABC123', 100)
 mk('dsh-acl-locks', 100)
 mk('dsh-acl-recovery', 100)
 mk('dsh-subprocess-x', 9)
@@ -61,14 +62,13 @@ function expect(cond, msg) {
 }
 
 const byKey = Object.fromEntries(scan.groups.map((g) => [g.key, g]))
-expect(byKey.requestImages.items.length === 1, 'requestImages: only expired bucket')
 expect(
-  byKey.requestImages.items[0].path === path.join(home, 'cache/attachments/request-images/aa/old'),
-  'requestImages: correct file',
+  byKey.requestImages.unverified === true && byKey.requestImages.items.length === 0,
+  'requestImages: ownership unverified, no automatic candidate',
 )
 expect(byKey.projCache.items.length === 1, 'projCache: only orphan+expired')
 expect(byKey.projCache.items[0].path.includes('22222222'), 'projCache: correct orphan')
-expect(byKey.tempDirs.items.length === 2, 'tempDirs: spill-old + subprocess-x only')
+expect(byKey.tempDirs.items.length === 2, 'tempDirs: subprocess-old + subprocess-x only')
 expect(
   byKey.tempDirs.items.every((i) => !i.path.includes('dsh-acl-')),
   'tempDirs: protected prefixes untouched',
@@ -79,17 +79,18 @@ expect(
 )
 
 // dryRun 不删
-const dry = purgeCache(cfg, { existingIds: existing, now, dryRun: true })
+const dry = await purgeCache(cfg, { existingIds: existing, now, dryRun: true })
 expect(dry.deleted.length === 0, 'dryRun deletes nothing')
 expect(fs.existsSync(path.join(home, 'cache/attachments/request-images/aa/old')), 'dryRun keeps files')
 
 // 真删（permanent，避免测试污染回收站）
 const cfgPerm = normalizeConfig({ deletion: 'permanent' })
-const run = purgeCache(cfgPerm, { existingIds: existing, now, dryRun: false })
-expect(run.deleted.length === 4, `permanent deleted 4 (got ${run.deleted.length})`)
-expect(!fs.existsSync(path.join(home, 'cache/attachments/request-images/aa/old')), 'expired image removed')
+const run = await purgeCache(cfgPerm, { existingIds: existing, now, dryRun: false })
+expect(run.deleted.length === 3, `permanent deleted 3 (got ${run.deleted.length})`)
+expect(fs.existsSync(path.join(home, 'cache/attachments/request-images/aa/old')), 'request image kept without ownership evidence')
 expect(fs.existsSync(path.join(home, 'cache/attachments/request-images/bb/new')), 'fresh image kept')
-expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-spill-new')), 'fresh temp kept')
+expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-subprocess-new')), 'fresh temp kept')
+expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-spill-ABC123')), 'DSH spill root is protected')
 expect(fs.existsSync(path.join(process.env.TEMP, 'dsh-acl-locks')), 'protected temp kept')
 expect(fs.existsSync(path.join(process.env.TEMP, 'other-app-dir')), 'unrelated temp kept')
 expect(fs.existsSync(path.join(home, 'storages/session_projcache/sessions/11111111-1111-4111-8111-111111111111.json')), 'owned projcache kept')
@@ -108,17 +109,16 @@ touch(path.join(home, 'cache/attachments/request-images/zz/orphan-old'), 40, 400
 
 const cfgS4 = normalizeConfig({})
 const scanS4 = scanCache(cfgS4, { existingIds: ownedExisting, now })
-const riS4 = scanS4.groups.find((g) => g.key === 'requestImages').items.map((i) => i.path)
-expect(!riS4.some((p) => p.includes(ownedBucket)),
-  `S4: cache bucket owned by a live session is kept (got ${JSON.stringify(riS4)})`)
-expect(riS4.some((p) => p.includes('orphan-old')), 'S4: orphan expired cache is eligible')
+const riGroup = scanS4.groups.find((g) => g.key === 'requestImages')
+expect(riGroup.unverified === true && riGroup.items.length === 0,
+  'S4: request image bucket ownership is unverified')
 
-const runS4 = purgeCache(normalizeConfig({ deletion: 'permanent' }),
+const runS4 = await purgeCache(normalizeConfig({ deletion: 'permanent' }),
   { existingIds: ownedExisting, now, dryRun: false })
 expect(fs.existsSync(path.join(home, `cache/attachments/request-images/${ownedBucket}/owned-old`)),
   'S4: owned cache file survives a real purge')
-expect(!fs.existsSync(path.join(home, 'cache/attachments/request-images/zz/orphan-old')),
-  'S4: orphan cache file removed')
+expect(fs.existsSync(path.join(home, 'cache/attachments/request-images/zz/orphan-old')),
+  'S4: unverified request image file is not auto-deleted')
 
 fs.rmSync(home, { recursive: true, force: true })
 console.log(process.exitCode ? 'RESULT: FAIL' : 'RESULT: PASS')

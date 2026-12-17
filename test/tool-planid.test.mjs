@@ -14,7 +14,7 @@ const {apply}=await import('../lib/index.js')
 const tools={}
 const services={workspaceRegistry:{list:()=>[{path:ws}]},sessionPersistence:{list:async()=>[{header:{id:sid}}]},agents:{get:()=>null}}
 const ctx={tools:{register:(t)=>{tools[t.name]=t;return ()=>{}}},effect:(f)=>f(),inject:(_,f)=>f(ctx),get:(n)=>services[n]}
-apply(ctx,{hygiene:{mode:'trash'}})
+apply(ctx,{session:{allowModelPurge:true},hygiene:{mode:'trash'}})
 const textOf=(tool,args)=>tool.output.render(args,args.result).map((p)=>p.text).join('\n')
 
 test('会话预演渲染出 planId',async()=>{

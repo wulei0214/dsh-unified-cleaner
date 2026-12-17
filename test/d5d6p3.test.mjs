@@ -120,7 +120,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'uc-p3-'))
 // 注意：sweepTempOutputs 在 tempRoot() 下按前缀找目录，这里临时改 TMP 不方便，
 // 改为验证「递归 + 只读文件头」的函数契约：构造目录 -> 通过真实 purgeSession 清扫。
 const needle = sid(2001)
-const dirName = 'dsh-spill-p3test'
+const dirName = 'dsh-subprocess-p3test'
 const deepDir = path.join(tmpRoot, dirName, 'a', 'b', 'c')
 fs.mkdirSync(deepDir, { recursive: true })
 // 匹配内容放在第 4 层（旧实现只看第一层，会漏）
@@ -128,13 +128,13 @@ fs.writeFileSync(path.join(deepDir, 'note.txt'), `session id: ${needle}`)
 
 // 直接用 tempRoot 的默认目录做端到端：在真实 %TEMP% 下建同名目录
 const realTmp = os.tmpdir()
-const realDir = path.join(realTmp, `dsh-spill-p3-${Date.now()}`)
+const realDir = path.join(realTmp, `dsh-subprocess-p3-${Date.now()}`)
 const realDeep = path.join(realDir, 'a', 'b')
 fs.mkdirSync(realDeep, { recursive: true })
 fs.writeFileSync(path.join(realDeep, 'note.txt'), `session id: ${needle}`)
 
 const p3Ctx = makeCtx([{ header: { id: needle } }])
-plugin2.apply(p3Ctx, { deletion: 'permanent', session: { sweepTempOutputs: true } })
+ plugin2.apply(p3Ctx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } })
 const p3Plan = await p3Ctx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes = await p3Ctx._tools.get('unified_session_purge').execute({
   sessionId: needle,
@@ -151,7 +151,7 @@ expect(fs.existsSync(realDir), 'R-06: content-only dir kept on disk')
 fs.rmSync(realDir, { recursive: true, force: true })
 
 // 巨型文件：内容只在文件头，验证不会因整读而超时/失败
-const bigDir = path.join(realTmp, `dsh-spill-p3big-${Date.now()}`)
+const bigDir = path.join(realTmp, `dsh-subprocess-p3big-${Date.now()}`)
 fs.mkdirSync(bigDir, { recursive: true })
 const bigFile = path.join(bigDir, 'big.log')
 const fd = fs.openSync(bigFile, 'w')
@@ -160,7 +160,7 @@ fs.writeSync(fd, Buffer.from(`session id: ${needle}\n`.repeat(10)))
 fs.writeSync(fd, Buffer.alloc(10 * 1024 * 1024), 0, 10 * 1024 * 1024, 4 * 1024 * 1024)
 fs.closeSync(fd)
 const p3bCtx = makeCtx([{ header: { id: needle } }])
-plugin2.apply(p3bCtx, { deletion: 'permanent', session: { sweepTempOutputs: true } })
+ plugin2.apply(p3bCtx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } })
 const p3bPlan = await p3bCtx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes2 = await p3bCtx._tools.get('unified_session_purge').execute({
   sessionId: needle,
@@ -175,11 +175,11 @@ expect(fs.existsSync(bigDir), 'R-06: large content-only dir kept')
 fs.rmSync(bigDir, { recursive: true, force: true })
 
 // 名字里带会话 id 的目录：归属可证，允许自动清理
-const nameDir = path.join(realTmp, `dsh-spill-${needle}`)
+const nameDir = path.join(realTmp, `dsh-subprocess-${needle}`)
 fs.mkdirSync(nameDir, { recursive: true })
 fs.writeFileSync(path.join(nameDir, 'out.txt'), 'data')
 const p3cCtx = makeCtx([{ header: { id: needle } }])
-plugin2.apply(p3cCtx, { deletion: 'permanent', session: { sweepTempOutputs: true } })
+ plugin2.apply(p3cCtx, { deletion: 'permanent', session: { sweepTempOutputs: true, allowModelPurge: true } })
 const p3cPlan = await p3cCtx._tools.get('unified_session_purge').execute({ sessionId: needle, dryRun: false })
 const purgeRes3 = await p3cCtx._tools.get('unified_session_purge').execute({
   sessionId: needle,

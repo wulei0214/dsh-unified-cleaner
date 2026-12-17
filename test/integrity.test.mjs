@@ -9,7 +9,7 @@ function fixture(n=2){
  const root=process.env.DSH_HOME=fs.mkdtempSync(path.join(os.tmpdir(),'uc-integrity-'))
  const ids=Array.from({length:n},()=>`session-${randomUUID()}`)
  const calls=[]
- const snapshots=ids.map((id,i)=>({header:{id,parentSession:i===1?ids[0]:null}}))
+  const snapshots=ids.map((id,i)=>({header:{id,parentSession:i===1?ids[0]:null,...(i===1?{origin:'subagent'}:{})}}))
  const dir=id=>path.join(root,'sessions','p',id)
  for(const id of ids){fs.mkdirSync(dir(id),{recursive:true});fs.writeFileSync(path.join(dir(id),'log'),'xx')}
  const deps={listSnapshots:async()=>snapshots,isActive:()=>false,trashPaths:paths=>{for(const p of paths)fs.renameSync(p,path.join(root,path.basename(p)));return {deleted:paths,failed:[]}},notifyRemoved:id=>calls.push(id),recordTombstone:xs=>calls.push(...xs),detachWorkspace:id=>calls.push(id),purgeProjCacheRow:id=>calls.push(id),sweepTempOutputs:xs=>calls.push(...xs)}
