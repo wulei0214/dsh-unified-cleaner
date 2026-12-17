@@ -4,6 +4,7 @@ node_modules/
 Thumbs.db
 
 # 本地验证产物
+draft/temp/
 test/.auth-url.txt
 *.png
 

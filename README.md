@@ -154,7 +154,7 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 ## 开发
 
 ```bash
-npm test        # 47 个测试文件
+npm test        # 48 个测试文件；使用独立临时目录并在结束后清理
 ```
 
 测试可在任意环境运行：**不需要** `DSH_HOME`、不需要本机装过插件。每个测试自建临时

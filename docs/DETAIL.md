@@ -25,7 +25,7 @@
 - 会话日志目录 `<DSH_HOME>/sessions/<projectKey>/<session-id>/`
 - 投影缓存行 `<DSH_HOME>/storages/session_projcache/sessions/<id>.json`
 - 工作区记账与归档/置顶集合（先走 `workspaceRegistry` 实例方法，再原子改写 `workspace.json` 兜底）
-- 子代理会话级联（按 header 的 `parentSession` 计算，受 `maxCascadeDepth` 限制）
+- 子代理会话级联（只纳入 `origin:'subagent'`，按 header 的 `parentSession` 关联，受 `maxCascadeDepth` 限制）
 - 内容提及该会话 id 的临时输出目录
 
 安全边界：运行中的会话整体拒绝（预检整棵级联，任何节点活跃就一个文件都不删）；会话 id 必须是 `session-<uuid>` 或裸 uuid；路径必须落在 `<DSH_HOME>/sessions` 内；符号链接拒删；目标不存在时幂等返回 `existed:false`；删除顺序为「先日志并逐一验证删净 → 再投影缓存 → 最后记账」。
