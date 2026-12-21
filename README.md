@@ -35,7 +35,7 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 | 工作区 | 会话归属。`登记`= workspace.json 里登记过；带「推断」徽标=按日志目录反推；`（未登记工作区）`=两者都推不出 |
 | 会话 | 会话 ID |
 | 大小 | 该会话日志目录占用 |
-| 状态 | 正常 / 已归档 / 运行中 / 状态未知 / 仅缓存 |
+| 状态 | 正常 / 已归档 / 运行中 / 已加载 / 状态未知 / 仅缓存 |
 
 勾选若干行（表头可全选）→ 点「批量删除…」→ **先出预览**（将删几个、跳过几个）→ 确认后才执行。
 
@@ -128,7 +128,7 @@ dsh plugin --profile desktop add github:wulei0214/dsh-unified-cleaner
 
 ## 安全边界
 
-- 运行中的会话一律拒绝；活跃判定读取宿主 `workspace/session-activity`（turn/job/subagent/schedule），并按未知拒绝仍被宿主 Session 持有的会话
+- 运行中的会话一律拒绝；活跃判定读取宿主 `workspace/session-activity`（turn/job/subagent/schedule）。宿主仍加载但没在运行的会话单列「已加载」：已归档的可直接删除，未归档的（通常就是当前正开着的）保持禁用；只有真正读不到宿主状态才算「状态未知」并拒绝
 - 活跃状态**无法确认**同样拒绝（`agents.get` 抛错 → `unknown`），不当作不活跃
 - 会话 ID 必须匹配 `session-<uuid>` / 裸 uuid，路径穿越直接拒绝；两者目录、投影缓存、工作区登记和 Agent 查询均按宿主真实 ID 处理
 - 自动级联只纳入明确 `origin:'subagent'` 的会话；side、rewind、普通 fork 绝不连带删除

@@ -139,6 +139,15 @@ window.__ModuleLoader__.load({
       return {...input,dryRun:false,confirm:true,planId:plan.planId}
     }
 
+    // 跳过原因的用户可读文案；未列出的按原码展示，便于排查。
+    const REASON_TEXT = {
+      'unknown-existence': '宿主状态读不到',
+      'session-active': '正在运行',
+      'session-loaded': '宿主仍加载且未归档',
+      'activity-changed': '期间开始了新活动',
+      'not-in-plan': '不在本次计划内',
+    }
+
     function describeResult(r) {
       if (!r || r.ok===false || r.dryRun) return `未执行：${r?.hint || r?.error || r?.reason || '请重新预演'}`
       // P0-b：仅缓存会话（磁盘本无目录）但确实清掉了投影缓存/工作区记账时，
@@ -240,8 +249,8 @@ window.__ModuleLoader__.load({
       useEffect(()=>{setPlan(null)},[query,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,selected,presetId])
       const loaded=data?.rows??[]
       const rows=React.useMemo(()=>filterSessions(loaded,{needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,preset:activePreset}),[data,needle,workspace,days,minMiB,onlyUnowned,onlyCacheOnly,sortBy,presetId])
-      // 运行中与状态未知都不可选；已加载但空闲（idle）的会话可以正常删除。
-      const pending = (r) => Boolean(r.active || r.activeUnknown)
+      // 运行中与状态未知都不可选；宿主仍加载但已归档的会话可以删（未归档的通常就是当前正开着的）。
+      const pending = (r) => Boolean(r.active || r.activeUnknown || (r.resident && !r.archived))
       const deletableRows = rows.filter((r) => !pending(r))
       const toggleOne = (sessionId) => {
         setSelected((prev) => {
@@ -347,7 +356,7 @@ window.__ModuleLoader__.load({
         if (skippedDetail.length > 0) {
           const byReason = {}
           for (const s of skippedDetail) byReason[s.reason] = (byReason[s.reason] ?? 0) + 1
-          result += '（跳过原因：' + Object.entries(byReason).map(([k, v]) => `${k} ×${v}`).join('，') + '）'
+          result += '（跳过原因：' + Object.entries(byReason).map(([k, v]) => `${REASON_TEXT[k] ?? k} ×${v}`).join('，') + '）'
         }
         // 先刷新，再写提示：load() 会清空 msg
         await load()
@@ -594,10 +603,20 @@ window.__ModuleLoader__.load({
                       }, r.sessionId),
                       r.parent ? h('div', { style: S.note }, '子代理 · ' + r.parent) : null),
                     h('td', { style: S.td }, bytes(r.bytes)),
-                    h('td', { style: S.td }, r.active ? '运行中' : r.activeUnknown ? '状态未知' : r.archived ? '已归档' : (r.onDisk ? '正常' : '仅缓存')),
+                    h('td', {
+                      style: S.td,
+                      title: r.resident
+                        ? (r.archived ? '已归档，宿主内存里仍加载但没在运行，可以直接删除' : '宿主内存里仍加载，未归档；归档后即可删除')
+                        : undefined,
+                    }, r.active ? '运行中'
+                      : r.activeUnknown ? '状态未知'
+                      : r.archived ? (r.resident ? '已归档 · 已加载' : '已归档')
+                      : r.resident ? '已加载'
+                      : (r.onDisk ? '正常' : '仅缓存')),
                     h('td', { style: S.td },
                       // 按钮文字就是动作本身，不加省略号（避免看起来还有别的内容）
-                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || pending(r) }, r.active ? '运行中' : r.activeUnknown ? '状态未知' : '删除')),
+                      h(Btn, { onClick: () => doPlan(r.sessionId), disabled: busy || pending(r) },
+                        r.active ? '运行中' : r.activeUnknown ? '状态未知' : pending(r) ? '已加载' : '删除')),
                   ),
                 )),
               ),

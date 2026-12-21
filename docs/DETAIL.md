@@ -136,6 +136,7 @@ dryRun: false  +  confirm: true  +  有效 planId（预演签发、一次性、�
 | `layout-unverified` | DSH 布局未验证，已降级只读 |
 | `trash-unavailable` | 回收站不可用，拒绝执行 |
 | `unknown-existence` | 会话存在性或运行状态无法确认 |
+| `session-loaded` | 会话仍被宿主加载且尚未归档（归档后即可删除） |
 | `invalid-config` | 草稿目录或保护规则非法 |
 | `session-active` | 会话仍在运行 |
 | `path-outside-sessions` / `symlink-refused` | 越界 / 符号链接 |
