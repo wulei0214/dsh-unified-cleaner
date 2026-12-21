@@ -138,7 +138,7 @@ test('M2 不接管 dsh-spill，每个临时目录独立预算并回报截断', (
   assert.equal(fs.existsSync(path.join(isolatedTemp, 'dsh-spill-ABC123')), true)
 })
 
-test('活跃判定读取宿主 waterfall，宿主仍持有 Session 时按未知拒绝', async () => {
+test('活跃判定读取宿主 waterfall；宿主仍持有但没在跑时单列 resident', async () => {
   const sessionId = 'session-12345678-1111-4111-8111-000000000001'
   const services = {
     workspaceRegistry: { list: () => [] },
@@ -173,5 +173,9 @@ test('活跃判定读取宿主 waterfall，宿主仍持有 Session 时按未知�
   assert.equal(idle.rows[0].active, false)
   services.sessions.get = () => ({ id: sessionId })
   const live = await tools.get('unified_session_list').execute({})
-  assert.equal(live.rows[0].activeUnknown, true)
+  // 已加载未运行：单独报 resident，不能再并进「状态未知」；未归档时仍然拒绝删除。
+  assert.equal(live.rows[0].resident, true)
+  assert.equal(live.rows[0].activeUnknown, false)
+  const blocked = await tools.get('unified_session_purge').execute({ sessionId, dryRun: false })
+  assert.equal(blocked.error, 'session-loaded')
 })

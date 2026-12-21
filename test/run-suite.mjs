@@ -14,7 +14,8 @@ const tests = [
   'status-detail.test.mjs', 'confirm-policy.test.mjs', 'integrity.test.mjs', 'execute-gate.test.mjs',
   'plan-integrity.test.mjs', 'history-integrity.test.mjs', 'panel-contract.test.mjs', 'cache-split.test.mjs',
   'detail-limit.test.mjs', 'single-trash.test.mjs', 'mode-switch.test.mjs', 'archived-hint.test.mjs',
-  'title-history.test.mjs', 'active-status.test.mjs', 'dsh-0.3-contract.test.mjs', 'review-hardening.test.mjs',
+  'title-history.test.mjs', 'active-status.test.mjs', 'resident-loaded.test.mjs',
+  'dsh-0.3-contract.test.mjs', 'review-hardening.test.mjs',
   'audit-regression.test.mjs',
 ]
 
